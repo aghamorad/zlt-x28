@@ -552,11 +552,16 @@ final class AppModel: ObservableObject {
             }
             try FileManager.default.moveItem(at: tmpZip, to: zipURL)
 
-            if let checksumsURL,
-               let (sumData, _) = try? await URLSession.shared.data(from: checksumsURL),
-               let sumText = String(data: sumData, encoding: .utf8),
-               let expected = Self.parseExpectedSha256(sumText, assetName: assetName) {
+            if let checksumsURL {
                 update = .updating("Verifying download integrity (SHA-256)…")
+                guard let (sumData, sumResp) = try? await URLSession.shared.data(from: checksumsURL),
+                      let sumHTTP = sumResp as? HTTPURLResponse, (200..<300).contains(sumHTTP.statusCode),
+                      let sumText = String(data: sumData, encoding: .utf8),
+                      let expected = Self.parseExpectedSha256(sumText, assetName: assetName) else {
+                    try? FileManager.default.removeItem(at: stageDir)
+                    update = .failed("Could not verify SHA-256 checksum; update aborted safely.")
+                    return
+                }
                 let actual = try Self.sha256Hex(of: zipURL)
                 guard actual.lowercased() == expected.lowercased() else {
                     try? FileManager.default.removeItem(at: stageDir)
