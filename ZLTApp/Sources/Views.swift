@@ -36,6 +36,8 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @State private var selection: SidebarSection? = .home
+    @State private var showUpdateAlert = false
+    @State private var promptedVersion = ""
 
     var body: some View {
         NavigationSplitView {
@@ -114,6 +116,30 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.18), value: model.notice)
+        .task {
+            await model.checkForUpdate()
+        }
+        .onChange(of: model.update) { newState in
+            if case .available(let ver, _, _, _, _, _) = newState, promptedVersion != ver {
+                promptedVersion = ver
+                showUpdateAlert = true
+            }
+        }
+        .alert("A New ZLT X28 Update is Ready", isPresented: $showUpdateAlert) {
+            Button("Update & Install") {
+                showUpdateAlert = false
+                Task { await model.installUpdate() }
+            }
+            Button("Later", role: .cancel) {
+                showUpdateAlert = false
+            }
+        } message: {
+            if case .available(let ver, _, _, _, _, _) = model.update {
+                Text("ZLT X28 v\(ver) is ready (you are on v\(model.appVersion)). Press Update & Install to download, verify, and reopen automatically — no GitHub needed.")
+            } else {
+                Text("A newer version of ZLT X28 is ready to install automatically.")
+            }
+        }
     }
 
     private struct SidebarRow: View {
@@ -169,16 +195,21 @@ struct RootView: View {
             Text(note)
                 .font(.caption2).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-        case .available(let label, let page):
+        case .available(_, let label, _, _, _, _):
             Button {
-                NSWorkspace.shared.open(page)
+                Task { await model.installUpdate() }
             } label: {
                 Label(label, systemImage: "arrow.down.circle.fill")
                     .font(.caption2)
             }
             .buttonStyle(.plain)
             .foregroundStyle(Theme.amber)
-            .help("Opens GitHub in your browser")
+            .help("Download, verify, and install the update right inside the app")
+        case .updating(let status):
+            HStack(spacing: 5) {
+                ProgressView().controlSize(.mini)
+                Text(status).font(.caption2).foregroundStyle(.secondary)
+            }
         case .failed(let message):
             Text(message)
                 .font(.caption2)

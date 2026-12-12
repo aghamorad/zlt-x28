@@ -1,3 +1,5 @@
+import AppKit
+import CryptoKit
 import Foundation
 import SwiftUI
 
@@ -462,7 +464,8 @@ final class AppModel: ObservableObject {
         case idle
         case checking
         case upToDate(String)
-        case available(String, URL)
+        case available(version: String, label: String, pageURL: URL, assetName: String?, downloadURL: URL?, checksumsURL: URL?)
+        case updating(String)
         case failed(String)
     }
     @Published var update: UpdateState = .idle
@@ -473,8 +476,7 @@ final class AppModel: ObservableObject {
     }
 
     /// The commit this binary was built from, stamped into Info.plist by
-    /// build.sh. The update check compares it against main, so a fix pushed
-    /// without a release still counts — releases can lag the branch.
+    /// build.sh.
     var buildCommit: String {
         Bundle.main.object(forInfoDictionaryKey: "ZLTBuildCommit") as? String ?? "unknown"
     }
@@ -483,37 +485,198 @@ final class AppModel: ObservableObject {
 
     func checkForUpdate() async {
         if case .checking = update { return }
+        if case .updating = update { return }
         update = .checking
         do {
             let release = try await Self.get(Self.repoAPI + "/releases/latest", as: Release.self, missingOK: true)
             if let release, Self.version(release.tag_name, isNewerThan: appVersion),
                let page = URL(string: release.html_url) {
-                update = .available("Update to \(release.tag_name)", page)
+                let cleanVer = release.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "vV "))
+                var zipAsset: (String, URL)?
+                var checksumsURL: URL?
+                for asset in (release.assets ?? []) {
+                    guard let dl = URL(string: asset.browser_download_url) else { continue }
+                    let low = asset.name.lowercased()
+                    if low == "sha256sums.txt" || low.hasSuffix(".sha256") {
+                        checksumsURL = dl
+                    } else if low.hasSuffix(".zip") && (low.contains("universal") || low.contains("zlt")) {
+                        zipAsset = (asset.name, dl)
+                    }
+                }
+                update = .available(
+                    version: cleanVer,
+                    label: "Update to v\(cleanVer) & Install",
+                    pageURL: page,
+                    assetName: zipAsset?.0,
+                    downloadURL: zipAsset?.1,
+                    checksumsURL: checksumsURL
+                )
                 return
             }
-            let head = try await Self.get(Self.repoAPI + "/commits/main", as: Commit.self)
-            guard let head, let page = URL(string: head.html_url) else {
-                update = .failed("GitHub did not answer properly.")
+            update = .upToDate("ZLT X28 v\(appVersion) is up to date.")
+        } catch {
+            update = .failed("Could not reach GitHub. The app keeps working offline.")
+        }
+    }
+
+    func installUpdate() async {
+        guard case .available(let ver, _, let pageURL, let assetName, let downloadURL, let checksumsURL) = update else { return }
+        guard let assetName, let downloadURL else {
+            NSWorkspace.shared.open(pageURL)
+            return
+        }
+        let targetApp = Bundle.main.bundleURL.path.hasSuffix(".app")
+            ? Bundle.main.bundleURL.standardizedFileURL
+            : URL(fileURLWithPath: "/Applications/ZLT X28.app")
+        let parentDir = targetApp.deletingLastPathComponent()
+        guard FileManager.default.isWritableFile(atPath: parentDir.path) else {
+            update = .failed("Move ZLT X28.app into Applications first to update automatically.")
+            return
+        }
+
+        update = .updating("Downloading ZLT X28 v\(ver)…")
+        let stageDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ZLTX28-Update-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
+            let zipURL = stageDir.appendingPathComponent(assetName)
+            let extractDir = stageDir.appendingPathComponent("extracted", isDirectory: true)
+            try FileManager.default.createDirectory(at: extractDir, withIntermediateDirectories: true)
+
+            var dlReq = URLRequest(url: downloadURL, timeoutInterval: 240)
+            dlReq.setValue("ZLTX28/\(appVersion)", forHTTPHeaderField: "User-Agent")
+            let (tmpZip, dlResp) = try await URLSession.shared.download(for: dlReq)
+            guard let http = dlResp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                update = .failed("Could not download the update right now.")
                 return
             }
-            guard buildCommit != "unknown" else {
-                update = .upToDate("\(release?.tag_name ?? "v\(appVersion)") is the newest release; this build records no commit")
+            try FileManager.default.moveItem(at: tmpZip, to: zipURL)
+
+            if let checksumsURL,
+               let (sumData, _) = try? await URLSession.shared.data(from: checksumsURL),
+               let sumText = String(data: sumData, encoding: .utf8),
+               let expected = Self.parseExpectedSha256(sumText, assetName: assetName) {
+                update = .updating("Verifying download integrity (SHA-256)…")
+                let actual = try Self.sha256Hex(of: zipURL)
+                guard actual.lowercased() == expected.lowercased() else {
+                    try? FileManager.default.removeItem(at: stageDir)
+                    update = .failed("Update failed SHA-256 verification and was discarded.")
+                    return
+                }
+            }
+
+            update = .updating("Unpacking ZLT X28 v\(ver)…")
+            let unzip = Process()
+            unzip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            unzip.arguments = ["-x", "-k", zipURL.path, extractDir.path]
+            try unzip.run()
+            unzip.waitUntilExit()
+
+            let entries = (try? FileManager.default.contentsOfDirectory(at: extractDir, includingPropertiesForKeys: nil)) ?? []
+            guard unzip.terminationStatus == 0,
+                  let newApp = entries.first(where: { $0.pathExtension == "app" }),
+                  FileManager.default.isExecutableFile(atPath: newApp.appendingPathComponent("Contents/MacOS/ZLTX28").path) else {
+                update = .failed("Downloaded archive did not contain a valid ZLT X28.app.")
                 return
             }
-            if !head.sha.hasPrefix(buildCommit) {
-                let day = String(head.commit.committer.date.prefix(10))
-                update = .available("Newer code on main, from \(day)", page)
-            } else {
-                update = .upToDate("This is the newest code on main.")
+
+            let xattr = Process()
+            xattr.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+            xattr.arguments = ["-dr", "com.apple.quarantine", newApp.path]
+            try? xattr.run()
+            xattr.waitUntilExit()
+
+            let pid = ProcessInfo.processInfo.processIdentifier
+            let backupApp = parentDir.appendingPathComponent(".ZLTX28-backup-\(UUID().uuidString).app")
+            let scriptURL = stageDir.appendingPathComponent("apply-update.sh")
+            let script = """
+            #!/bin/sh
+            PID=\(pid)
+            TARGET=\(Self.shellQuote(targetApp.path))
+            BACKUP=\(Self.shellQuote(backupApp.path))
+            NEWAPP=\(Self.shellQuote(newApp.path))
+            STAGE=\(Self.shellQuote(stageDir.path))
+            i=0
+            while kill -0 "$PID" 2>/dev/null && [ $i -lt 30 ]; do
+              sleep 0.3
+              i=$((i+1))
+            done
+            if [ -e "$TARGET" ]; then
+              mv "$TARGET" "$BACKUP" || exit 1
+            fi
+            if mv "$NEWAPP" "$TARGET"; then
+              if [ -e "$BACKUP" ]; then
+                mv "$BACKUP" "$HOME/.Trash/ZLT-X28-replaced-$(date +%s).app" 2>/dev/null || true
+              fi
+              open "$TARGET"
+            else
+              if [ -e "$BACKUP" ]; then mv "$BACKUP" "$TARGET"; fi
+            fi
+            rm -rf "$STAGE"
+            """
+            try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+
+            update = .updating("Installing v\(ver) and reopening…")
+            let launcher = Process()
+            launcher.executableURL = URL(fileURLWithPath: "/bin/sh")
+            launcher.arguments = [scriptURL.path]
+            launcher.standardInput = FileHandle.nullDevice
+            launcher.standardOutput = FileHandle.nullDevice
+            launcher.standardError = FileHandle.nullDevice
+            try launcher.run()
+
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                NSApp.terminate(nil)
             }
         } catch {
-            update = .failed("Could not reach GitHub. The app keeps working offline; try again when you are online.")
+            try? FileManager.default.removeItem(at: stageDir)
+            update = .failed("Update failed: \(error.localizedDescription)")
         }
+    }
+
+    private static func parseExpectedSha256(_ text: String, assetName: String) -> String? {
+        for raw in text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n") {
+            let parts = raw.split(whereSeparator: { $0 == " " || $0 == "\t" })
+            guard let first = parts.first else { continue }
+            let hash = String(first).lowercased()
+            guard hash.count == 64 else { continue }
+            if parts.count == 1 { return hash }
+            let file = String(parts.last!).trimmingCharacters(in: CharacterSet(charactersIn: "*"))
+            let base = URL(fileURLWithPath: file).lastPathComponent
+            if file.caseInsensitiveCompare(assetName) == .orderedSame || base.caseInsensitiveCompare(assetName) == .orderedSame {
+                return hash
+            }
+        }
+        return nil
+    }
+
+    private static func sha256Hex(of url: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while autoreleasepool(invoking: {
+            let chunk = handle.readData(ofLength: 1024 * 1024)
+            if chunk.isEmpty { return false }
+            hasher.update(data: chunk)
+            return true
+        }) {}
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func shellQuote(_ path: String) -> String {
+        "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    private struct ReleaseAsset: Decodable {
+        let name: String
+        let browser_download_url: String
     }
 
     private struct Release: Decodable {
         let tag_name: String
         let html_url: String
+        let assets: [ReleaseAsset]?
     }
 
     private struct Commit: Decodable {
