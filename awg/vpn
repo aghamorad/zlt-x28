@@ -42,6 +42,12 @@ SPLIT_FLAG=/data/zltx28/split/enabled
 KILL_FLAG=/data/zltx28/killswitch
 WANTED_FLAG=/data/zltx28/wanted
 
+# The address the LAN currently exits from. Asking the internet for it takes
+# seconds and can fail outright — and `status` is what the app, the phone page
+# and the health check all read, so it must never wait on the internet. The
+# answer is cached here and refreshed by `vpn exit` or by the keepalive loop.
+EXIT_CACHE=/data/zltx28/exit_ip
+
 # rc.common holds /var/lock/procd_<name>.lock on fd 1000 and every child inherits
 # it; a long-lived child (dotbridge, started from here) then keeps the flock held
 # and every later init-script call blocks in procd_lock. Drop our copy.
@@ -188,6 +194,9 @@ on() {
     kill -HUP $(pgrep -x dnsmasq) 2>/dev/null
 
     say "amneziawg ON  (LAN -> tunnel via table $TABLE, back at boot: $(boot_state))"
+    # The exit address just changed. Record it without holding up the caller.
+    rm -f "$EXIT_CACHE" 2>/dev/null
+    exit_refresh_background
 }
 
 off() {
@@ -218,6 +227,8 @@ off() {
     done
     ip link delete "$TUN" 2>/dev/null
     say "amneziawg OFF (LAN -> raw carrier, back at boot: $(boot_state))"
+    rm -f "$EXIT_CACHE" 2>/dev/null
+    exit_refresh_background
 }
 
 status() {
@@ -231,9 +242,58 @@ status() {
         /usr/bin/awgctl show "$SOCK" 2>/dev/null | \
             grep -E 'last_handshake|tx_bytes|rx_bytes|endpoint=' | sed 's/^/tunnel   : /'
     fi
+    # Never a live lookup here: this line printed "(no answer)" after ten silent
+    # seconds and took the whole status read with it. See exit_refresh.
+    say "exit IP  : $(exit_cached)"
+}
+
+exit_cached() {
+    if [ -s "$EXIT_CACHE" ]; then
+        sed -n '1p' "$EXIT_CACHE" | tr -d '\r\n'
+    else
+        echo "(not checked yet)"
+    fi
+}
+
+# Ask the internet what address the LAN leaves from. Binding the source to the
+# router's own LAN address makes the lookup follow the same policy rule as any
+# phone on the Wi-Fi (17000: from 192.168.70.0/24), so the answer is the exit the
+# house actually sees — not the carrier address the router itself uses.
+# Bounded end to end, and only ever called on purpose (vpn exit, or the keepalive
+# loop) — never from status, which every screen depends on answering quickly.
+exit_refresh() {
+    for url in https://ifconfig.me/ip https://icanhazip.com https://api.ipify.org; do
+        ip=$(timeout 8 curl -s --max-time 6 --interface "$LAN_IP" "$url" 2>/dev/null \
+             | tr -d '\r\n\t ')
+        case "$ip" in
+            "") continue ;;
+            *[!0-9a-fA-F:.]*) continue ;;
+        esac
+        printf '%s\n%s\n' "$ip" "$(date +%s)" > "$EXIT_CACHE" 2>/dev/null
+        echo "$ip"
+        return 0
+    done
+    echo "FAILED: no answer from the exit address services"
+    return 1
+}
+
+# Fire and forget: the caller has a page to render.
+exit_refresh_background() {
+    ( exit_refresh >/dev/null 2>&1 </dev/null & )
+}
+
+# Older than two minutes, or never asked. The keepalive uses this so a healthy
+# router refreshes the number a few times an hour and nothing more.
+exit_stale() {
+    [ -s "$EXIT_CACHE" ] || return 0
+    then=$(sed -n '2p' "$EXIT_CACHE" | tr -cd '0-9')
+    [ -n "$then" ] || return 0
+    [ $(( $(date +%s) - then )) -gt 120 ]
+}
+
+exit_show() {
     say -n "exit IP  : "
-    curl -s --interface $LAN_IP --max-time 10 https://api.ipify.org 2>/dev/null || say -n "(no answer)"
-    say ""
+    exit_refresh
 }
 
 # ---------------------------------------------------------------- sing-box
@@ -548,7 +608,8 @@ usage() {
     say "  on      send the whole LAN through the AmneziaWG tunnel (and enable at boot)"
     say "  off     send the whole LAN straight out the mobile carrier (and disable at boot)"
     say "  restart off then on"
-    say "  status  show what is running and which IP the LAN exits from"
+    say "  status  show what is running and which config is in use"
+    say "  exit    look the exit address up now (status shows the last known one)"
     exit 2
 }
 
@@ -559,6 +620,8 @@ case "$1" in
             off) off ;;
             restart) off; on ;;
             status) status ;;
+            exit) exit_show ;;
+            ensure-exit) exit_stale && exit_refresh_background; true ;;
             use) use_conf "$3" ;;
             list) list_conf ;;
             *) usage ;;

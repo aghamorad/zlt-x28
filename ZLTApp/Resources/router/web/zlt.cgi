@@ -1,24 +1,39 @@
 #!/bin/sh
-# ZLT X28 web app — the small API behind /zlt/
+# ZLT X28 web app — the small API behind /zlt.html
 #
-# Served by the router's own web server (uhttpd) and reachable only from the
-# home Wi-Fi, exactly like the stock admin page. It runs /usr/bin/vpn, so every
+# Served by the router's own web server and reachable only from the home
+# Wi-Fi, exactly like the stock admin page. It runs /usr/bin/vpn, so every
 # action here is the same action the Mac app takes.
 #
-# No password is asked for: the stock panel already trusts anyone on the LAN to
-# reach its login page, and this page only does what the Mac app does. It cannot
-# change the SIM, the APN, the Wi-Fi, or the firmware.
+# No password is asked for: the stock panel already trusts anyone on the LAN
+# to reach its login page, and this page only does what the Mac app does. It
+# cannot change the SIM, the APN, the Wi-Fi, or the firmware.
+#
+# Two rules this file learned the hard way:
+#   1. Every call to /usr/bin/vpn is wrapped in `timeout`. A wedged engine must
+#      read as "busy", never as a page that hangs forever.
+#   2. `vpn awg status` is read ONCE per request. It used to be called five
+#      times, each one doing a live internet lookup, and the page took 16
+#      seconds — longer than any browser or app would wait.
 
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C
 
 QS="${QUERY_STRING:-}"
+CONF=/etc/amneziawg/awg0.conf
+SB_DIR=/data/zltx28/singbox
+SB_LINKS=$SB_DIR/links
+SB_BIN=/data/zltx28/bin/sing-box
+WEB_VERSION=3
+TMP=/tmp/zlt-web.$$
+
+trap 'rm -f "$TMP"* 2>/dev/null' EXIT
 
 param() {
     printf '%s' "$QS" | tr '&' '\n' | sed -n "s/^$1=//p" | head -n 1
 }
 
-# Percent-decode the little we accept (names are letters, digits, - and _).
+# Percent-decode the little we accept.
 urldecode() {
     printf '%b' "$(printf '%s' "$1" | sed 's/+/ /g; s/%/\\x/g')"
 }
@@ -34,9 +49,13 @@ esc() {
     printf '%s' "$1" | tr '\n\r\t' '   ' | sed 's/\\/\\\\/g; s/"/\\"/g'
 }
 
-reply() {   # reply <ok:true|false> <message>
+reply() {   # reply <ok:true|false> <message> [extra-json]
     header
-    printf '{"ok":%s,"say":"%s"}\n' "$1" "$(esc "$2")"
+    if [ -n "$3" ]; then
+        printf '{"ok":%s,"say":"%s",%s}\n' "$1" "$(esc "$2")" "$3"
+    else
+        printf '{"ok":%s,"say":"%s"}\n' "$1" "$(esc "$2")"
+    fi
 }
 
 fail() { reply false "$1"; }
@@ -48,57 +67,184 @@ valid_name() {
     return 0
 }
 
-awg_is_on() {
-    /usr/bin/vpn awg status 2>/dev/null | grep -q 'default dev awg0'
+# A name that is safe to put in a file name, taken from whatever the browser
+# sent or from the config's own server address.
+clean_name() {
+    printf '%s' "$1" | tr 'A-Z' 'a-z' \
+        | sed 's/[^a-z0-9_-]/-/g; s/^-*//; s/-*$//' | cut -c1-40
 }
 
-sb_is_on() {
-    /usr/bin/vpn sb status quick 2>/dev/null | grep -q '^daemon *: *running'
+# Read at most 200 KB of POST body into a file. No CONTENT_LENGTH, no read.
+read_body() {   # read_body <path>
+    len=${CONTENT_LENGTH:-0}
+    case "$len" in
+        ""|*[!0-9]*) len=0 ;;
+    esac
+    [ "$len" -gt 200000 ] && len=200000
+    [ "$len" -gt 0 ] || return 1
+    dd bs=1 count="$len" of="$1" 2>/dev/null
+    [ -s "$1" ]
 }
 
-awg_active() {
-    /usr/bin/vpn awg status 2>/dev/null | sed -n 's/^config *: *//p' | head -n 1
+# ---------------------------------------------------------------- engine reads
+
+vpn_out() { timeout 12 /usr/bin/vpn "$@" 2>/dev/null; }
+
+awg_text() {   # one bounded read of the whole engine status
+    [ -n "$AWG_CACHE" ] || AWG_CACHE=$(vpn_out awg status)
+    printf '%s\n' "$AWG_CACHE"
 }
 
-sb_active() {
-    /usr/bin/vpn sb status quick 2>/dev/null | sed -n 's/^link *: *//p' | head -n 1
+field() {   # field <key-prefix> — "daemon", "config", "kill", "split", "exit IP"
+    awg_text | sed -n "s/^$1 *: *//p" | head -n 1
 }
 
-status_json() {
-    on=0; awg_is_on && on=1
-    sb=0; sb_is_on && sb=1
-    sp=0; /usr/bin/vpn awg status 2>/dev/null | grep -q '^split *: *on' && sp=1
-    kl=0; /usr/bin/vpn awg status 2>/dev/null | grep -q '^kill *: *on' && kl=1
-    active=$(awg_active)
-    sblink=$(sb_active)
-    exitip=$(/usr/bin/vpn awg status 2>/dev/null | sed -n 's/^exit IP *: *//p' | head -n 1)
-    [ -n "$exitip" ] || exitip="—"
+awg_is_on()  { [ "$(field daemon)" = "running" ]; }
+awg_active() { field config; }
+awg_exit()   { field "exit IP"; }
 
-    confs=""
-    for f in /etc/amneziawg/awg0.conf.*; do
+sb_text() {
+    [ -n "$SB_CACHE" ] || SB_CACHE=$(timeout 10 /usr/bin/vpn sb status quick 2>/dev/null)
+    printf '%s\n' "$SB_CACHE"
+}
+sb_is_on() { sb_text | grep -q '^daemon *: *running'; }
+sb_active() { sb_text | sed -n 's/^link *: *//p' | head -n 1; }
+
+engine_present() {
+    [ -x /usr/bin/amneziawg-go ] || [ -x /data/zltx28/bin/amneziawg-go ] \
+        || [ -x /usr/bin/vpn ]
+}
+
+# ---------------------------------------------------------------- status
+
+configs_json() {
+    out=""
+    for f in "$CONF".*; do
         [ -f "$f" ] || continue
         n=${f##*.}
         [ "$n" = current ] && continue
         case "$n" in disabled-*|*.disabled-*) continue ;; esac
         ep=$(awk -F' *= *' 'tolower($1)=="endpoint" {print $2; exit}' "$f")
         [ -n "$ep" ] || ep="no address in this file"
-        confs="$confs{\"name\":\"$(esc "$n")\",\"endpoint\":\"$(esc "$ep")\"},"
+        out="$out{\"name\":\"$(esc "$n")\",\"endpoint\":\"$(esc "$ep")\"},"
     done
+    printf '%s' "${out%,}"
+}
 
-    links=""
-    /usr/bin/vpn sb list 2>/dev/null | while read -r n; do
-        [ -n "$n" ] || continue
-        printf '{"name":"%s"},' "$(esc "$n")"
-    done > /tmp/zlt-web-links.$$
-    links=$(cat /tmp/zlt-web-links.$$ 2>/dev/null)
-    rm -f /tmp/zlt-web-links.$$
+links_json() {
+    out=""
+    for f in "$SB_LINKS"/*.json; do
+        [ -f "$f" ] || continue
+        n=${f##*/}
+        case "$n" in *.test.json) continue ;; esac
+        out="$out{\"name\":\"$(esc "${n%.json}")\"},"
+    done
+    printf '%s' "${out%,}"
+}
+
+status_json() {
+    on=0; awg_is_on && on=1
+    sb=0; sb_is_on && sb=1
+    sp=0; [ "$(field split)" = "on" ] && sp=1
+    kl=0; [ "$(field kill)" = "on" ] && kl=1
+    active=$(awg_active)
+    sblink=$(sb_active)
+    exitip=$(awg_exit)
+    [ -n "$exitip" ] || exitip="-"
 
     header
     printf '{"awg":{"on":%s,"config":"%s","exit":"%s"},' "$on" "$(esc "$active")" "$(esc "$exitip")"
     printf '"sb":{"on":%s,"link":"%s"},' "$sb" "$(esc "$sblink")"
-    printf '"split":%s,"kill":%s,' "$sp" "$kl"
-    printf '"configs":[%s],"links":[%s]}\n' "${confs%,}" "${links%,}"
+    printf '"split":%s,"kill":%s,"web":%s,"engine":%s,' "$sp" "$kl" "$WEB_VERSION" \
+        "$(engine_present && echo 1 || echo 0)"
+    printf '"configs":[%s],"links":[%s]}\n' "$(configs_json)" "$(links_json)"
 }
+
+# The cheapest possible "is the engine here?" — no engine call at all, so it
+# answers even while the tunnel is mid-restart. The Mac app uses this to know a
+# router is already set up without waiting on a full status read.
+quick_json() {
+    on=0; [ -S /var/run/amneziawg/awg0.sock ] && on=1
+    header
+    printf '{"ok":true,"engine":%s,"tunnel":%s,"web":%s,"configs":[%s],"links":[%s]}\n' \
+        "$(engine_present && echo 1 || echo 0)" "$on" "$WEB_VERSION" \
+        "$(configs_json)" "$(links_json)"
+}
+
+# ---------------------------------------------------------------- actions
+
+add_config() {
+    body=$TMP.conf
+    read_body "$body" || { fail "Nothing arrived. Paste the config text again."; return; }
+    if ! grep -q '^\[Interface\]' "$body" || ! grep -qi '^PrivateKey *=' "$body"; then
+        fail "That is not a WireGuard or AmneziaWG config. It must contain [Interface] and PrivateKey."
+        return
+    fi
+    if ! grep -qi '^\[Peer\]' "$body" || ! grep -qi '^Endpoint *=' "$body"; then
+        fail "This config has no [Peer] Endpoint line, so there is no server to connect to."
+        return
+    fi
+
+    name=$(urldecode "$(param name)")
+    name=$(clean_name "$name")
+    [ -n "$name" ] || name=$(clean_name "$(awk -F' *= *' 'tolower($1)=="endpoint" {print $2; exit}' "$body" | cut -d: -f1)")
+    [ -n "$name" ] || name=config
+    base=$name; n=2
+    while [ -e "$CONF.$name" ]; do name="$base-$n"; n=$((n + 1)); done
+
+    # A config that already exists with the same bytes is a no-op, not a copy.
+    for f in "$CONF".*; do
+        [ -f "$f" ] || continue
+        if cmp -s "$body" "$f"; then
+            reply true "That config is already on the router as ${f##*.}." \
+                "\"name\":\"$(esc "${f##*.}")\""
+            return
+        fi
+    done
+
+    if cp "$body" "$CONF.$name" && chmod 600 "$CONF.$name"; then
+        reply true "Added $name. Press Use to switch to it." "\"name\":\"$(esc "$name")\""
+    else
+        rm -f "$CONF.$name"
+        fail "The router could not save the config. Its storage may be full."
+    fi
+}
+
+add_link() {
+    body=$TMP.json
+    read_body "$body" || { fail "Nothing arrived. Paste the share link again."; return; }
+    name=$(urldecode "$(param name)")
+    name=$(clean_name "$name")
+    [ -n "$name" ] || name=link
+    base=$name; n=2
+    while [ -e "$SB_LINKS/$name.json" ]; do name="$base-$n"; n=$((n + 1)); done
+
+    if [ -x "$SB_BIN" ]; then
+        chk=$(timeout 15 "$SB_BIN" check -c "$body" 2>&1)
+        if [ $? -ne 0 ]; then
+            fail "The link engine rejected that configuration: $(printf '%s' "$chk" | tail -n 2)"
+            return
+        fi
+    elif ! grep -q '"outbounds"' "$body"; then
+        fail "That is not a link configuration."
+        return
+    fi
+
+    mkdir -p "$SB_LINKS"
+    if cp "$body" "$SB_LINKS/$name.json"; then
+        raw=$(urldecode "$(param link)")
+        case "$raw" in
+            "://"*|*"://"*) printf '%s\n' "$raw" | cut -c1-4000 > "$SB_LINKS/$name.link" ;;
+            *) echo "-" > "$SB_LINKS/$name.link" ;;
+        esac
+        reply true "Added $name. Press Use to switch to it." "\"name\":\"$(esc "$name")\""
+    else
+        rm -f "$SB_LINKS/$name.json"
+        fail "The router could not save the link."
+    fi
+}
+
+# ---------------------------------------------------------------- dispatch
 
 ACT=$(param act)
 
@@ -107,23 +253,49 @@ case "$ACT" in
         status_json
         ;;
 
+    quick)
+        quick_json
+        ;;
+
+    version)
+        header
+        printf '{"ok":true,"engine":%s,"web":%s}\n' \
+            "$(engine_present && echo 1 || echo 0)" "$WEB_VERSION"
+        ;;
+
+    exit)
+        ip=$(timeout 25 /usr/bin/vpn awg exit 2>&1 | sed -n 's/^exit IP *: *//p')
+        [ -n "$ip" ] || ip=$awg_exit
+        reply true "$ip" "\"exit\":\"$(esc "$ip")\""
+        ;;
+
+    add_config|awg_add)
+        add_config
+        ;;
+
+    add_link|sb_add)
+        add_link
+        ;;
+
     awg_on)
-        out=$(/usr/bin/vpn awg on 2>&1)
+        out=$(timeout 90 /usr/bin/vpn awg on 2>&1)
+        unset AWG_CACHE
         if awg_is_on; then reply true "$(printf '%s' "$out" | tail -n 2)";
         else fail "$(printf '%s' "$out" | tail -n 2)"; fi
         ;;
     awg_off)
-        out=$(/usr/bin/vpn awg off 2>&1)
+        out=$(timeout 60 /usr/bin/vpn awg off 2>&1)
+        unset AWG_CACHE
         if awg_is_on; then fail "The tunnel is still on. $(printf '%s' "$out" | tail -n 1)";
         else reply true "The VPN is off. Traffic goes straight out through the carrier."; fi
         ;;
     awg_use)
         name=$(urldecode "$(param name)")
         valid_name "$name" || { fail "That config name is not valid."; exit 0; }
-        [ -f "/etc/amneziawg/awg0.conf.$name" ] || { fail "No config named $name."; exit 0; }
+        [ -f "$CONF.$name" ] || { fail "No config named $name."; exit 0; }
         was_on=0; awg_is_on && was_on=1
-        out=$(/usr/bin/vpn awg use "$name" 2>&1)
-        if [ "$was_on" = 1 ]; then out="$out; $(/usr/bin/vpn awg restart 2>&1 | tail -n 1)"; fi
+        out=$(timeout 20 /usr/bin/vpn awg use "$name" 2>&1)
+        if [ "$was_on" = 1 ]; then out="$out; $(timeout 90 /usr/bin/vpn awg restart 2>&1 | tail -n 1)"; fi
         reply true "$(printf '%s' "$out" | tail -n 2)"
         ;;
     awg_rename)
@@ -131,10 +303,10 @@ case "$ACT" in
         new=$(urldecode "$(param new)")
         valid_name "$old" || { fail "The current config name is not valid."; exit 0; }
         valid_name "$new" || { fail "Use letters, digits, - or _ only."; exit 0; }
-        [ -f "/etc/amneziawg/awg0.conf.$old" ] || { fail "No config named $old."; exit 0; }
+        [ -f "$CONF.$old" ] || { fail "No config named $old."; exit 0; }
         [ "$old" = "$new" ] && { reply true "$old kept its name."; exit 0; }
-        [ ! -e "/etc/amneziawg/awg0.conf.$new" ] || { fail "There is already a config named $new."; exit 0; }
-        if mv "/etc/amneziawg/awg0.conf.$old" "/etc/amneziawg/awg0.conf.$new" 2>/dev/null; then
+        [ ! -e "$CONF.$new" ] || { fail "There is already a config named $new."; exit 0; }
+        if mv "$CONF.$old" "$CONF.$new" 2>/dev/null; then
             reply true "$old is now called $new."
         else
             fail "Could not rename $old."
@@ -143,12 +315,12 @@ case "$ACT" in
     awg_delete)
         name=$(urldecode "$(param name)")
         valid_name "$name" || { fail "That config name is not valid."; exit 0; }
-        [ -f "/etc/amneziawg/awg0.conf.$name" ] || { fail "No config named $name."; exit 0; }
+        [ -f "$CONF.$name" ] || { fail "No config named $name."; exit 0; }
         if [ "$(awg_active)" = "$name" ]; then
-            /usr/bin/vpn awg off >/dev/null 2>&1
-            rm -f /etc/amneziawg/awg0.conf
+            timeout 60 /usr/bin/vpn awg off >/dev/null 2>&1
+            rm -f "$CONF"
         fi
-        rm -f "/etc/amneziawg/awg0.conf.$name" /etc/amneziawg/awg0.conf."$name".disabled-*
+        rm -f "$CONF.$name" "$CONF.$name".disabled-*
         reply true "$name is deleted from the router."
         ;;
     split_on)
@@ -156,48 +328,48 @@ case "$ACT" in
         reply true "$(printf '%s' "$out" | tail -n 1)"
         ;;
     split_off)
-        out=$(/usr/bin/vpn split off 2>&1)
+        out=$(timeout 20 /usr/bin/vpn split off 2>&1)
         reply true "$(printf '%s' "$out" | tail -n 1)"
         ;;
     kill_on)
-        out=$(/usr/bin/vpn kill on 2>&1)
+        out=$(timeout 20 /usr/bin/vpn kill on 2>&1)
         reply true "$(printf '%s' "$out" | tail -n 1)"
         ;;
     kill_off)
-        out=$(/usr/bin/vpn kill off 2>&1)
+        out=$(timeout 20 /usr/bin/vpn kill off 2>&1)
         reply true "$(printf '%s' "$out" | tail -n 1)"
         ;;
     sb_on)
-        out=$(/usr/bin/vpn sb on 2>&1)
+        out=$(timeout 120 /usr/bin/vpn sb on 2>&1)
+        unset SB_CACHE
         if sb_is_on; then reply true "$(printf '%s' "$out" | tail -n 1)";
         else fail "$(printf '%s' "$out" | tail -n 2)"; fi
         ;;
     sb_off)
-        out=$(/usr/bin/vpn sb off 2>&1)
+        timeout 30 /usr/bin/vpn sb off >/dev/null 2>&1
+        unset SB_CACHE
         reply true "The link tunnel is off."
         ;;
     sb_use)
         name=$(urldecode "$(param name)")
         valid_name "$name" || { fail "That link name is not valid."; exit 0; }
-        [ -f "/data/zltx28/singbox/links/$name.json" ] || { fail "No link named $name."; exit 0; }
+        [ -f "$SB_LINKS/$name.json" ] || { fail "No link named $name."; exit 0; }
         was_on=0; sb_is_on && was_on=1
-        out=$(/usr/bin/vpn sb use "$name" 2>&1)
-        if [ "$was_on" = 1 ]; then out="$out; $(/usr/bin/vpn sb restart 2>&1 | tail -n 1)"; fi
-        reply true "$(printf '%s' "$out" | tail -n 1)"
+        out=$(timeout 30 /usr/bin/vpn sb use "$name" 2>&1)
+        if [ "$was_on" = 1 ]; then out="$out; $(timeout 120 /usr/bin/vpn sb restart 2>&1 | tail -n 1)"; fi
+        reply true "$(printf '%s' "$out" | tail -n 2)"
         ;;
     sb_delete)
         name=$(urldecode "$(param name)")
         valid_name "$name" || { fail "That link name is not valid."; exit 0; }
-        [ -f "/data/zltx28/singbox/links/$name.json" ] || { fail "No link named $name."; exit 0; }
+        [ -f "$SB_LINKS/$name.json" ] || { fail "No link named $name."; exit 0; }
         if [ "$(sb_active)" = "$name" ]; then
-            /usr/bin/vpn sb off >/dev/null 2>&1
-            rm -f /data/zltx28/singbox/active.json
-            echo "-" > /data/zltx28/singbox/active_name
+            timeout 30 /usr/bin/vpn sb off >/dev/null 2>&1
+            rm -f "$SB_DIR/active.json"
+            echo "-" > "$SB_DIR/active_name"
         fi
-        rm -f "/data/zltx28/singbox/links/$name.json" \
-              "/data/zltx28/singbox/links/$name.test.json" \
-              "/data/zltx28/singbox/links/$name.link"
-        rm -rf /data/zltx28/singbox/trash/"$name"-*
+        rm -f "$SB_LINKS/$name.json" "$SB_LINKS/$name.test.json" "$SB_LINKS/$name.link"
+        rm -rf "$SB_DIR/trash/$name"-*
         reply true "$name is deleted from the router."
         ;;
 

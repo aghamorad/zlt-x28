@@ -1,3 +1,17 @@
+## ZLT X28 1.7.0
+
+**You can finally add a VPN — from the router's own page, from your phone, and from a Mac that has never touched the router.**
+
+Two things were broken, and they were the same bug wearing two hats.
+
+- **Adding a config was impossible on the web page.** It could switch, rename and delete a config but never create one, so the one door that was open led nowhere. `/zlt.html` now has **Add a VPN config**: paste the `.conf` your provider gave you, or pick the file, name it, done. The Links tab gets the same treatment — paste a `vless://`, `vmess://`, `trojan://`, `ss://` or `hysteria2://` link and the page turns it into a tunnel itself, then the router validates it with `sing-box check` before keeping it.
+- **The app said the engine was not installed while it was running.** Every screen reads `vpn awg status`, and that command ended by asking the internet for the exit address with a 10-second timeout — five times per page load. A slow answer made a healthy router look dead: `/cgi-bin/zlt?act=status` took **16.4 seconds**, the app gave up after 5, and it reported "not installed" on a router with a working tunnel. Status now reads once per request and **answers in 0.37 s**; the exit address is cached and refreshed in the background by the keepalive, so no screen ever waits on the internet again.
+- **The app asks a cheaper question first.** New `act=quick` answers "is the engine installed?" without calling the engine at all. If a full status read is slow, the app now says the router is busy — never that it is not installed.
+- **`vpn awg exit`** is a new command that refreshes the exit address on demand. `status` prints the last known one, instantly.
+- **Paste config in the Mac app.** A new sheet next to Add config: paste, name it, done. It goes over the router's HTTP API, so it works on a second computer with no SSH key. Dragging a `.conf` in from Finder now takes the same path.
+- **A half-finished read can no longer repaint a good state.** An empty answer used to mean "tunnel off" on a router that was merely busy.
+- The page tells the app which version it is (`web: 3`), and the app replaces an older page on sight.
+
 ## ZLT X28 1.6.0
 
 **The Mac app and browser page now work the exact same way — and both can rename configs.**

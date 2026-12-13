@@ -57,6 +57,9 @@ while :; do
         fail=0
         routed || divert
         dns_ok || dns_fix
+        # Keeps the "exit IP" line on every screen fresh without any screen
+        # waiting on the internet for it.
+        /usr/bin/vpn awg ensure-exit >/dev/null 2>&1
     else
         fail=$((fail + 1))
         # Two consecutive failures before touching the LAN: one lost ping is noise.

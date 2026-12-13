@@ -567,6 +567,7 @@ struct VPNView: View {
     @State private var selectAnchor: String?
     @State private var renaming: ConfigEntry?
     @State private var confirmBulkDelete = false
+    @State private var showPasteSheet = false
     @State private var splitUI = false
     @State private var killUI = false
 
@@ -646,6 +647,10 @@ struct VPNView: View {
         }
         .sheet(item: $renaming) { entry in
             RenameConfigSheet(entry: entry)
+                .environmentObject(model)
+        }
+        .sheet(isPresented: $showPasteSheet) {
+            PasteConfigSheet()
                 .environmentObject(model)
         }
         .alert("Delete \(selection.count) configs?", isPresented: $confirmBulkDelete) {
@@ -846,7 +851,10 @@ struct VPNView: View {
                 } else {
                     Text(model.reach == .unreachable
                          ? "This Mac cannot see the router. Join the ZLT X28 Wi-Fi, then press refresh."
-                         : "The VPN engine is not installed yet. Open Router setup.")
+                         : (model.engineBusy
+                            ? "The router has the engine installed but is not answering its "
+                              + "full status right now. Press refresh in a moment."
+                            : "The VPN engine is not installed yet. Open Router setup."))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -900,18 +908,26 @@ struct VPNView: View {
                         .buttonStyle(.borderless)
                     }
                     Button {
+                        showPasteSheet = true
+                    } label: {
+                        Label("Paste config", systemImage: "doc.on.clipboard")
+                    }
+                    .disabled(!model.provisioned || model.busy != nil)
+                    .help("Paste the text of a .conf file")
+                    Button {
                         openPanel()
                     } label: {
                         Label("Add config", systemImage: "plus")
                     }
                     .disabled(!model.provisioned || model.busy != nil)
+                    .help("Choose a .conf file from this Mac")
                 }
 
                 if model.configs.isEmpty {
                     Text(model.provisioned
                          ? (model.reach == .unreachable
                             ? "This Mac cannot see the router."
-                            : "No configs yet. Add the .conf file from your VPN server.")
+                            : "No configs yet. Paste or add the .conf file from your VPN server.")
                          : "Setup the router first, then add a config.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -2681,6 +2697,87 @@ struct StepCard<Content: View>: View {
     }
 }
 
+
+/// Paste the text of a .conf file instead of hunting for it in Finder. This is
+/// how a config gets onto the router from a phone screenshot, a chat message, or
+/// a provider's web page — the same thing the router's own page now does.
+private struct PasteConfigSheet: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var name = ""
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Add a VPN config").font(.headline)
+            Text("Paste the whole .conf file your VPN provider gave you. It needs an "
+                 + "[Interface] section with the private key, and a [Peer] with the "
+                 + "server address.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            TextEditor(text: $text)
+                .font(.system(size: 11.5, design: .monospaced))
+                .frame(minHeight: 190)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.hairline))
+                .overlay(alignment: .topLeading) {
+                    if text.isEmpty {
+                        Text("[Interface]\nPrivateKey = …\nAddress = …")
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(Theme.faint)
+                            .padding(.top, 8).padding(.leading, 6)
+                            .allowsHitTesting(false)
+                    }
+                }
+
+            HStack(spacing: 10) {
+                Button {
+                    if let raw = NSPasteboard.general.string(forType: .string) {
+                        text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                } label: {
+                    Label("Paste from Clipboard", systemImage: "doc.on.clipboard")
+                }
+                .buttonStyle(.bordered)
+                Spacer()
+            }
+
+            TextField("Name (optional)", text: $name)
+                .textFieldStyle(.roundedBorder)
+
+            if let error {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Add") { commit() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+    }
+
+    private func commit() {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard body.contains("[Interface]") else {
+            error = "This is missing [Interface]. Paste the whole .conf file."
+            return
+        }
+        guard body.contains("[Peer]") || body.contains("Endpoint") else {
+            error = "This has no [Peer] with a server address, so there is nothing to connect to."
+            return
+        }
+        let requested = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        dismiss()
+        Task { await model.pasteConfig(text: body, name: requested.isEmpty ? nil : requested) }
+    }
+}
 
 /// A proper rename dialog: prefilled every time, validated before it submits,
 /// and it does not touch the running tunnel.

@@ -29,6 +29,8 @@ enum RouterHTTP {
         let sb: SB
         let split: Int?
         let kill: Int?
+        let web: Int?
+        let engine: Int?
         let configs: [ConfigItem]
         let links: [LinkItem]
     }
@@ -36,6 +38,25 @@ enum RouterHTTP {
     struct ActionReply: Decodable {
         let ok: Bool
         let say: String
+        /// Some actions (add_config, add_link) report the name they actually used,
+        /// which may differ from the one requested when it was already taken.
+        let name: String?
+
+        init(ok: Bool, say: String, name: String? = nil) {
+            self.ok = ok
+            self.say = say
+            self.name = name
+        }
+    }
+
+    /// What `act=quick` answers: no engine call at all, so it is the one request
+    /// that still works while the tunnel is mid-restart. Its only job is to say
+    /// "yes, this router has the engine installed" in under a second.
+    struct PingPayload: Decodable {
+        let ok: Bool?
+        let engine: Int?
+        let web: Int?
+        let tunnel: Int?
     }
 
     private static func makeSession(timeout: TimeInterval) -> URLSession {
@@ -60,7 +81,7 @@ enum RouterHTTP {
         return components.url
     }
 
-    static func fetchStatus(timeout: TimeInterval = 5) async -> StatusPayload? {
+    static func fetchStatus(timeout: TimeInterval = 12) async -> StatusPayload? {
         guard let url = endpointURL(act: "status") else { return nil }
         let session = makeSession(timeout: timeout)
         defer { session.invalidateAndCancel() }
@@ -72,6 +93,83 @@ enum RouterHTTP {
             return try JSONDecoder().decode(StatusPayload.self, from: data)
         } catch {
             return nil
+        }
+    }
+
+    /// The cheapest question the router can answer. Used when a full status read
+    /// is slow or does not come back at all: "is the engine actually installed?"
+    /// must never depend on the engine being in a talkative mood.
+    static func fetchPing(timeout: TimeInterval = 5) async -> PingPayload? {
+        guard let url = endpointURL(act: "quick") else { return nil }
+        let session = makeSession(timeout: timeout)
+        defer { session.invalidateAndCancel() }
+        do {
+            let (data, response) = try await session.data(from: url)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                return nil
+            }
+            return try JSONDecoder().decode(PingPayload.self, from: data)
+        } catch {
+            return nil
+        }
+    }
+
+    /// The page and its API report a version, so the app can tell an up-to-date
+    /// router from one still carrying a page that cannot add a VPN.
+    static func fetchWebVersion(timeout: TimeInterval = 6) async -> Int? {
+        guard let url = endpointURL(act: "version") else { return nil }
+        let session = makeSession(timeout: timeout)
+        defer { session.invalidateAndCancel() }
+        do {
+            let (data, response) = try await session.data(from: url)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  let text = String(data: data, encoding: .utf8) else { return nil }
+            guard let range = text.range(of: "\"web\":") else { return nil }
+            let digits = text[range.upperBound...].prefix { $0.isNumber }
+            return Int(digits)
+        } catch {
+            return nil
+        }
+    }
+
+    /// Saves a pasted .conf on the router. Works with no SSH key at all, which is
+    /// the whole point: adding a VPN is the one thing the router's own panel
+    /// cannot do, and it should never need per-Mac setup first.
+    static func addConfig(name: String, text: String,
+                          timeout: TimeInterval = 40) async -> ActionReply {
+        await post(act: "add_config", params: [("name", name)], body: text, timeout: timeout)
+    }
+
+    /// Saves a share link that the caller already turned into a sing-box
+    /// configuration. The router validates it with `sing-box check` before keeping it.
+    static func addLink(name: String, json: String, link: String,
+                        timeout: TimeInterval = 40) async -> ActionReply {
+        await post(act: "add_link", params: [("name", name), ("link", link)],
+                   body: json, timeout: timeout)
+    }
+
+    private static func post(act: String, params: [(String, String)], body: String,
+                             timeout: TimeInterval) async -> ActionReply {
+        guard let url = endpointURL(act: act, params: params) else {
+            return ActionReply(ok: false, say: "Invalid router request.")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("text/plain; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(body.utf8)
+        let session = makeSession(timeout: timeout)
+        defer { session.invalidateAndCancel() }
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                return ActionReply(ok: false, say: "The router answered with an error.")
+            }
+            if let reply = try? JSONDecoder().decode(ActionReply.self, from: data) {
+                return reply
+            }
+            return ActionReply(ok: false, say: "The router returned an unreadable reply.")
+        } catch {
+            return ActionReply(ok: false, say: "The router did not answer: \(error.localizedDescription)")
         }
     }
 

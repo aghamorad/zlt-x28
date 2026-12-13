@@ -24,7 +24,7 @@ to do before it does it.
 | Screen | What it is for |
 | --- | --- |
 | **Home** | One switch for the VPN, and one sentence saying what every device on the Wi-Fi is doing right now. |
-| **Phone page** | The router serves the same VPN controls at `http://192.168.70.1/zlt.html` — any phone or TV browser on the Wi-Fi, nothing to install. **Open web app** on Home opens it. |
+| **Phone page** | The router serves the same VPN controls at `http://192.168.70.1/zlt.html` — any phone or TV browser on the Wi-Fi, nothing to install. It can add a config too: paste the `.conf`, or paste a share link under **Links**. **Open web app** on Home opens it. |
 | **VPN** | Two ways to get out of the country: **Configs** (AmneziaWG/WireGuard files) and **Links** (paste `vless://`, `vmess://`, `trojan://`, `ss://`, `hysteria2://`, `socks://`). Paste, test, pick, switch on, remove. |
 | **Radio & bands** | Scans the cells the router can actually hear, then measures band-by-band whether pinning a band is faster. Keeps the winner; puts everything back if it is not. |
 | **Router setup** | The one-time job: log in, install the engine, done. Safe to run again. |
@@ -74,7 +74,9 @@ The SHA-256 of the zip is published next to it, so you can check the download.
 
 There is also a copy of the VPN screen served by the router itself, at
 `http://192.168.70.1/zlt.html` — for a phone, a tablet or a TV browser. It is installed
-with the engine, and the app puts it back by itself if a firmware update erases it.
+with the engine, and the app puts it back by itself if a firmware update erases it or
+leaves an older version behind. It can add a config (paste the `.conf`, or pick the
+file) and add a share link, not only switch and remove.
 
 The VPN runs **on the router**, not on your Mac. That means every phone, TV and laptop
 on the Wi-Fi is covered, including for apps that ignore the Mac's own proxy settings.

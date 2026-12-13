@@ -459,6 +459,12 @@ final class AppModel: ObservableObject {
 
     /// The phone page the router serves at /zlt/. nil = not asked yet.
     @Published var webAppReady: Bool?
+    /// The version of the page/API installed on the router. 3 is the build that
+    /// can add a VPN; anything lower is replaced on sight.
+    @Published var webVersion: Int = 0
+    /// True when the router answered, the engine is installed, but a full status
+    /// read did not come back. Screens say "busy", never "not installed".
+    @Published var engineBusy = false
 
     enum UpdateState: Equatable {
         case idle
@@ -793,6 +799,7 @@ final class AppModel: ObservableObject {
             sshPaired = false
             routerAlreadySetUp = false
             panelAuthFailed = false
+            engineBusy = false
             lastRefresh = Date()
             return
         }
@@ -842,10 +849,12 @@ final class AppModel: ObservableObject {
             // SSH failed — either this is a new Mac whose key isn't on the router
             // yet, or the router has never been set up. Talk to the router's own
             // HTTP API (/cgi-bin/zlt) — the exact same API the browser page uses.
-            if let httpStatus = await RouterHTTP.fetchStatus() {
+            if let httpStatus = await RouterHTTP.fetchStatus(timeout: 12) {
                 reach = .reachable
                 routerAlreadySetUp = true
                 webAppReady = true
+                engineBusy = false
+                webVersion = httpStatus.web ?? 0
                 applyHTTPStatus(httpStatus)
                 provisioned = true
                 sshPaired = false
@@ -872,11 +881,25 @@ final class AppModel: ObservableObject {
                     lastRefresh = Date()
                     return
                 }
+            } else if let ping = await RouterHTTP.fetchPing(timeout: 5),
+                      (ping.engine ?? 0) == 1 {
+                // The engine is installed and the router is answering — the full
+                // status read is just slow. Never call that "not installed".
+                reach = .reachable
+                routerAlreadySetUp = true
+                provisioned = true
+                sshPaired = false
+                engineBusy = true
+                webAppReady = true
+                webVersion = ping.web ?? 0
+                lastRefresh = Date()
+                return
             } else {
                 reach = (panelOK || authRejected) ? .reachable : .unreachable
                 provisioned = false
                 sshPaired = false
                 routerAlreadySetUp = false
+                engineBusy = false
                 lastRefresh = Date()
                 return
             }
@@ -886,6 +909,7 @@ final class AppModel: ObservableObject {
         sshPaired = true
         routerAlreadySetUp = true
         provisioned = true
+        engineBusy = false
 
         let sections = probe.output.components(separatedBy: "@@")
         let listing = sections.count > 1 ? sections[0] : ""
@@ -896,14 +920,27 @@ final class AppModel: ObservableObject {
         let linkText = sections.count > 5 ? sections[5] : ""
         let webText = sections.count > 6 ? sections[6] : ""
 
-        configs = Self.parseConfigs(listing: listing, details: configText)
-        status = Self.parseStatus(statusText)
-        currentConfig = status.config
+        // A half-finished read must never repaint a good state. An empty answer
+        // here used to mean "tunnel off" on a router that was simply busy.
+        if !statusText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            status = Self.parseStatus(statusText)
+            currentConfig = status.config
+        }
+        if !listing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            configs = Self.parseConfigs(listing: listing, details: configText)
+        }
         var parsedSB = Self.parseSB(sbText, listing: sbListText)
         if parsedSB.isOn && parsedSB.exitIP == "—" { parsedSB.exitIP = sb.exitIP }
         sb = parsedSB
         mergeLinks(Self.parseLinks(linkText), installed: sb.installed)
         webAppReady = webText.contains("WEB_OK")
+        if let liveVersion = await RouterHTTP.fetchWebVersion(timeout: 5) {
+            webVersion = liveVersion
+            // A page older than this build cannot add a VPN. Replace it.
+            if liveVersion < Self.requiredWebVersion, !repairingWebApp {
+                webAppReady = false
+            }
+        }
         lastRefresh = Date()
         // Keep the router's web page up to date (and restore it after firmware wipes).
         if webAppReady == false, !repairingWebApp {
@@ -949,7 +986,8 @@ final class AppModel: ObservableObject {
             + "for f in /data/zltx28/singbox/links/*.link; do [ -f \"$f\" ] || continue; "
             + "n=${f##*/}; n=${n%.link}; echo \"LINK:$n\"; cat \"$f\"; echo; done; "
             + "echo '@@'; [ -x /tzwww/cgi-bin/zlt ] && [ -f /tzwww/zlt.html ] "
-            + "&& grep -q 'awg_rename' /tzwww/cgi-bin/zlt 2>/dev/null "
+            + "&& grep -q 'add_config' /tzwww/cgi-bin/zlt 2>/dev/null "
+            + "&& grep -q 'Add a VPN config' /tzwww/zlt.html 2>/dev/null "
             + "&& echo WEB_OK || echo WEB_MISSING",
             timeout: 45)
     }
@@ -1011,6 +1049,9 @@ final class AppModel: ObservableObject {
                    + "Run Router setup once, then try again."
         }
     }
+
+    /// The page version this build installs and expects. 3 = can add a VPN.
+    static let requiredWebVersion = 3
 
     static func installWebAppFiles() async -> Bool {
         let root = AppResources.routerDirectory
@@ -1746,36 +1787,43 @@ final class AppModel: ObservableObject {
         engine = .amnezia
     }
 
-    func importConfig(from url: URL) async {
+    /// Saves pasted config text on the router. Goes over the router's own HTTP
+    /// API, so it works on a Mac with no SSH key — the normal state on a second
+    /// computer, and the case that used to fail with "not installed".
+    func pasteConfig(text: String, name: String?) async {
         if routerMissing() { return }
-        let stem = url.deletingPathExtension().lastPathComponent
-            .replacingOccurrences(of: " ", with: "-")
-        let safe = String(stem.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" })
-        guard !safe.isEmpty else {
-            notice = "That file name cannot be used. Use letters, digits, - or _."
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard body.contains("[Interface]"), body.contains("[Peer]") else {
+            notice = "That is not a WireGuard or AmneziaWG config. "
+                   + "It needs an [Interface] section and a [Peer] with the server address."
             return
         }
+        busy = "Saving the config on the router…"
+        notice = nil
+        let requested = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let reply = await RouterHTTP.addConfig(name: requested, text: body)
+        busy = nil
+        notice = reply.ok
+            ? "Added \(reply.name ?? requested). Press Use to switch to it."
+            : reply.say
+        await refresh()
+    }
+
+    /// A .conf dragged in from Finder or chosen in Add config. Read here and sent
+    /// as text, so the same path works with or without an SSH key.
+    func importConfig(from url: URL) async {
+        if routerMissing() { return }
         guard url.pathExtension.lowercased() == "conf" else {
             notice = "Choose a .conf file (WireGuard or AmneziaWG)."
             return
         }
-        busy = "Copying \(safe) to the router…"
-        notice = nil
-        var name = safe
-        var counter = 2
-        while configs.contains(where: { $0.name == name }) {
-            name = "\(safe)-\(counter)"
-            counter += 1
-        }
-        let result = await RouterSSH.scp(
-            url, to: "/etc/amneziawg/awg0.conf.\(name)")
-        busy = nil
-        guard result.ok else {
-            notice = "Could not copy the config. \(result.trimmed)"
+        guard let data = try? Data(contentsOf: url),
+              let text = String(data: data, encoding: .utf8) else {
+            notice = "That file could not be read as text."
             return
         }
-        await useConfig(name)
-        notice = "\(name) is ready. Turn the VPN on to use it."
+        await pasteConfig(text: text,
+                          name: url.deletingPathExtension().lastPathComponent)
     }
 
     func testLogin() async {

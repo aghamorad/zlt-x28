@@ -464,6 +464,65 @@
     line-height: 1.65;
   }
 
+  /* Add a VPN — a quiet row at the end of a list, never a second primary button */
+  .add-row {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 15px 18px;
+    border: 0;
+    border-top: 1px solid var(--hairline);
+    background: transparent;
+    color: var(--amber);
+    font-size: 14px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .add-row svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; }
+  @media (hover: hover) and (pointer: fine) { .add-row:hover { background: var(--elevated); } }
+  .add-row:active { background: var(--elevated); }
+
+  .modal.wide { max-width: 440px; }
+  .modal textarea {
+    width: 100%;
+    min-height: 128px;
+    resize: vertical;
+    background: var(--bg);
+    border: 1px solid var(--hairline-strong);
+    border-radius: 8px;
+    color: var(--ink);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.55;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    caret-color: var(--amber);
+  }
+  .modal textarea:focus { outline: 2px solid var(--amber); outline-offset: 0; border-color: var(--amber); }
+  .modal .hint { font-size: 12.5px; color: var(--faint); margin: 0 0 12px; line-height: 1.55; }
+  .file-pick {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+    border: 1px solid var(--hairline-strong);
+    background: var(--elevated);
+    border-radius: 7px;
+    min-height: 36px;
+    padding: 0 12px;
+    cursor: pointer;
+    margin-bottom: 10px;
+    touch-action: manipulation;
+  }
+  .file-pick svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .file-pick input { display: none; }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; animation: none !important; }
   }
@@ -539,11 +598,19 @@
     <div id="configs">
       <p class="list-empty" id="configsEmpty">No configs on the router yet.</p>
       <div id="configList"></div>
+      <button class="add-row" onclick="openAdd('config')">
+        <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <span>Add a VPN config</span>
+      </button>
     </div>
 
     <div id="links" class="hidden">
       <p class="list-empty" id="linksEmpty">No links on the router yet.</p>
       <div id="linkList"></div>
+      <button class="add-row" onclick="openAdd('link')">
+        <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <span>Add a share link</span>
+      </button>
     </div>
   </section>
 
@@ -578,6 +645,27 @@
   </div>
 </div>
 
+<!-- Add config / link modal -->
+<div class="modal-backdrop" id="addBackdrop" onclick="if(event.target===this)closeAdd()">
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="addTitle">
+    <h2 id="addTitle">Add a VPN config</h2>
+    <p id="addIntro">Paste the config your VPN provider gave you, or choose the file.</p>
+    <label class="file-pick" id="addFileWrap">
+      <svg viewBox="0 0 24 24"><path d="M12 16V4"/><polyline points="7 9 12 4 17 9"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+      <span>Choose a .conf file</span>
+      <input type="file" id="addFile" accept=".conf,.txt,text/plain">
+    </label>
+    <textarea id="addText" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Config text"></textarea>
+    <p class="hint" id="addHint"></p>
+    <input type="text" id="addName" placeholder="Name (optional)" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+    <div class="modal-err" id="addErr"></div>
+    <div class="modal-foot">
+      <button class="modal-btn" onclick="closeAdd()">Cancel</button>
+      <button class="modal-btn primary" id="addSave" onclick="submitAdd()">Add</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script>
@@ -588,6 +676,7 @@
   var renamingName = null;
   var pendingDelete = null;
   var working = false;
+  var loading = false;
 
   function toast(msg) {
     var t = document.getElementById('toast');
@@ -620,13 +709,17 @@
   }
 
   function load(manual) {
+    if (loading) return;
+    loading = true;
     var rBtn = document.getElementById('refreshBtn');
     if (manual) rBtn.classList.add('spinning');
     get('status').then(function (s) {
+      loading = false;
       rBtn.classList.remove('spinning');
       state = s;
       render();
     }).catch(function (e) {
+      loading = false;
       rBtn.classList.remove('spinning');
       document.getElementById('statusDot').className = 'dot err';
       document.getElementById('hero').textContent = 'Cannot reach router';
@@ -824,7 +917,7 @@
   }
 
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') { closeRename(); closeDelete(); }
+    if (e.key === 'Escape') { closeRename(); closeDelete(); closeAdd(); }
   });
 
   function toggleSplit() {
@@ -883,8 +976,357 @@
   window.closeDelete = closeDelete;
   window.submitDelete = submitDelete;
 
+  // ---- Adding a VPN ------------------------------------------------------
+  //
+  // The page could always remove and switch but never add, which is backwards:
+  // adding is the one thing you cannot do from the router's own admin panel.
+  // A .conf is saved exactly as pasted. A share link is turned into a sing-box
+  // configuration here, in the phone's own browser, and the router validates it
+  // with `sing-box check` before it is kept.
+
+  var addMode = 'config';
+
+  function post(act, params, body) {
+    var q = '?act=' + encodeURIComponent(act);
+    if (params) {
+      for (var k in params) q += '&' + encodeURIComponent(k) + '=' + encodeURIComponent(params[k]);
+    }
+    return fetch(API + q, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: body
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+  }
+
+  function openAdd(mode) {
+    addMode = mode === 'link' ? 'link' : 'config';
+    var isConfig = addMode === 'config';
+    document.getElementById('addTitle').textContent =
+      isConfig ? 'Add a VPN config' : 'Add a share link';
+    document.getElementById('addIntro').textContent = isConfig
+      ? 'Paste the config your VPN provider gave you, or choose the file.'
+      : 'Paste the share link from your VPN app.';
+    document.getElementById('addHint').textContent = isConfig
+      ? 'It needs [Interface] with the private key, and [Peer] with the server address. '
+        + 'It is stored only on this router and is never uploaded anywhere.'
+      : 'vless://, vmess://, trojan://, ss:// and hysteria2:// are understood. '
+        + 'The router turns the link into a tunnel itself, so nothing else is needed.';
+    document.getElementById('addFileWrap').classList.toggle('hidden', !isConfig);
+    var ta = document.getElementById('addText');
+    ta.value = '';
+    ta.placeholder = isConfig
+      ? '[Interface]\nPrivateKey = …\nAddress = 10.8.1.5/32\n\n[Peer]\nPublicKey = …\nEndpoint = 45.155.125.63:31639\nAllowedIPs = 0.0.0.0/0'
+      : 'vless://…';
+    document.getElementById('addFile').value = '';
+    document.getElementById('addName').value = '';
+    document.getElementById('addErr').textContent = '';
+    document.getElementById('addSave').disabled = true;
+    document.getElementById('addBackdrop').classList.add('open');
+    setTimeout(function () { if (!isConfig) ta.focus(); }, 60);
+  }
+
+  function closeAdd() {
+    document.getElementById('addBackdrop').classList.remove('open');
+  }
+
+  function refreshAddState() {
+    var text = document.getElementById('addText').value.trim();
+    document.getElementById('addSave').disabled = text.length < 8;
+  }
+
+  document.getElementById('addText').addEventListener('input', function () {
+    document.getElementById('addErr').textContent = '';
+    refreshAddState();
+  });
+
+  document.getElementById('addFile').addEventListener('change', function (e) {
+    var file = e.target.files && e.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var text = String(reader.result || '');
+      document.getElementById('addText').value = text;
+      if (!document.getElementById('addName').value) {
+        document.getElementById('addName').value =
+          (file.name || '').replace(/\.(conf|txt)$/i, '');
+      }
+      refreshAddState();
+    };
+    reader.readAsText(file);
+  });
+
+  function safeName(s) {
+    return String(s || '').toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40);
+  }
+
+  function submitAdd() {
+    var text = document.getElementById('addText').value.trim();
+    var err = document.getElementById('addErr');
+    if (text.length < 8) return;
+    var name = document.getElementById('addName').value.trim();
+    err.textContent = '';
+
+    if (addMode === 'config') {
+      if (text.indexOf('[Interface]') < 0) {
+        err.textContent = 'This is missing [Interface]. Paste the whole .conf file.';
+        return;
+      }
+      if (!name) {
+        var m = text.match(/Endpoint\s*=\s*([^\s:]+)/i);
+        name = m ? m[1] : 'config';
+      }
+      closeAdd();
+      setBusy(true);
+      toast('Saving the config on the router…');
+      post('add_config', { name: name }, text).then(after).catch(recover);
+      return;
+    }
+
+    var built = buildLink(text);
+    if (!built) {
+      err.textContent = 'That is not a vless, vmess, trojan, ss or hysteria2 link.';
+      return;
+    }
+    if (!name) name = built.name;
+    closeAdd();
+    setBusy(true);
+    toast('Saving the link on the router…');
+    post('add_link', { name: name, link: text }, JSON.stringify(built.config))
+      .then(after).catch(recover);
+  }
+
+  // ---- Share link → sing-box config (the same shapes the Mac app produces) --
+
+  function pct(s) {
+    try { return decodeURIComponent(s); } catch (e) { return s; }
+  }
+
+  function b64(s) {
+    try {
+      var t = String(s).replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+      while (t.length % 4) t += '=';
+      return atob(t);
+    } catch (e) { return null; }
+  }
+
+  function splitLink(body) {
+    var rest = body, frag = '';
+    var h = rest.indexOf('#');
+    if (h >= 0) { frag = pct(rest.slice(h + 1)); rest = rest.slice(0, h); }
+    var q = {}, qs = '';
+    var qi = rest.indexOf('?');
+    if (qi >= 0) { qs = rest.slice(qi + 1); rest = rest.slice(0, qi); }
+    qs.split('&').forEach(function (pair) {
+      if (!pair) return;
+      var e = pair.indexOf('=');
+      var k = e < 0 ? pair : pair.slice(0, e);
+      var v = e < 0 ? '' : pair.slice(e + 1);
+      q[pct(k)] = pct(v);
+    });
+    var at = rest.lastIndexOf('@');
+    var userinfo = at >= 0 ? rest.slice(0, at) : '';
+    var hp = at >= 0 ? rest.slice(at + 1) : rest;
+    var host = hp, port = 0;
+    if (hp.charAt(0) === '[') {
+      var close = hp.indexOf(']');
+      host = hp.slice(1, close);
+      var pm = hp.slice(close + 1).match(/^:(\d+)/);
+      port = pm ? parseInt(pm[1], 10) : 0;
+    } else {
+      var c = hp.lastIndexOf(':');
+      if (c >= 0) { host = hp.slice(0, c); port = parseInt(hp.slice(c + 1), 10) || 0; }
+    }
+    return { userinfo: userinfo, host: host, port: port, query: q, fragment: frag };
+  }
+
+  function tlsDict(security, q, host) {
+    var mode = String(security || q.security || '').toLowerCase();
+    var sni = q.sni || q.peer || q.host || host;
+    if (mode === 'tls' || mode === 'xtls') {
+      var tls = { enabled: true, server_name: sni };
+      if (q.fp) tls.utls = { enabled: true, fingerprint: q.fp };
+      if (q.allowinsecure === '1' || q.insecure === '1') tls.insecure = true;
+      if (q.alpn) tls.alpn = q.alpn.split(',');
+      return tls;
+    }
+    if (mode === 'reality') {
+      var r = {
+        enabled: true,
+        server_name: sni,
+        utls: { enabled: true, fingerprint: q.fp || 'chrome' },
+        reality: { enabled: true, public_key: q.pbk || '', short_id: q.sid || '' }
+      };
+      if (q.allowinsecure === '1') r.insecure = true;
+      return r;
+    }
+    return null;
+  }
+
+  function transportDict(q) {
+    var net = String(q.type || 'tcp').toLowerCase();
+    var path = q.path || '/';
+    if (net === 'ws') {
+      var ws = { type: 'ws', path: path };
+      if (q.host) ws.headers = { Host: q.host };
+      return ws;
+    }
+    if (net === 'grpc') return { type: 'grpc', service_name: q.servicename || path };
+    if (net === 'httpupgrade') {
+      var up = { type: 'httpupgrade', path: path };
+      if (q.host) up.host = q.host;
+      return up;
+    }
+    if (net === 'h2' || net === 'http') {
+      return { type: 'http', path: path, host: q.host ? [q.host] : [] };
+    }
+    return null;
+  }
+
+  function tunConfig(outbound) {
+    return {
+      log: { level: 'warn' },
+      inbounds: [{
+        type: 'tun',
+        tag: 'tun-in',
+        interface_name: 'sb0',
+        address: ['10.77.0.1/30'],
+        mtu: 1420,
+        stack: 'gvisor',
+        auto_route: false,
+        strict_route: false
+      }],
+      outbounds: [outbound, { type: 'direct', tag: 'direct' }],
+      route: { final: 'proxy' }
+    };
+  }
+
+  function buildLink(raw) {
+    var text = String(raw).trim();
+    var sep = text.indexOf('://');
+    if (sep < 0) return null;
+    var scheme = text.slice(0, sep).toLowerCase();
+    var body = text.slice(sep + 3);
+    var out = null, label = '';
+
+    if (scheme === 'vless') {
+      var p = splitLink(body);
+      if (!p.userinfo || !p.host) return null;
+      out = { type: 'vless', tag: 'proxy', server: p.host, server_port: p.port,
+              uuid: pct(p.userinfo) };
+      if (p.query.flow) out.flow = p.query.flow;
+      var vt = tlsDict(p.query.security, p.query, p.host);
+      if (vt) out.tls = vt;
+      var vr = transportDict(p.query);
+      if (vr) out.transport = vr;
+      label = p.fragment || 'vless-' + p.host;
+    } else if (scheme === 'trojan') {
+      var t = splitLink(body);
+      if (!t.userinfo || !t.host) return null;
+      out = { type: 'trojan', tag: 'proxy', server: t.host, server_port: t.port,
+              password: pct(t.userinfo) };
+      out.tls = tlsDict('tls', t.query, t.host)
+        || { enabled: true, server_name: t.query.sni || t.host };
+      var tr = transportDict(t.query);
+      if (tr) out.transport = tr;
+      label = t.fragment || 'trojan-' + t.host;
+    } else if (scheme === 'hysteria2' || scheme === 'hy2') {
+      var y = splitLink(body);
+      if (!y.userinfo || !y.host) return null;
+      var yt = { enabled: true, server_name: y.query.sni || y.query.peer || y.host };
+      if (y.query.insecure === '1' || y.query.insecure === 'true') yt.insecure = true;
+      if (y.query.alpn) yt.alpn = y.query.alpn.split(',');
+      out = { type: 'hysteria2', tag: 'proxy', server: y.host, server_port: y.port,
+              password: pct(y.userinfo), tls: yt };
+      if (y.query.obfs) {
+        out.obfs = { type: y.query.obfs, password: y.query.obfs_password || y.query['obfs-password'] || '' };
+      }
+      label = y.fragment || 'hysteria2-' + y.host;
+    } else if (scheme === 'vmess') {
+      var decoded = b64(body);
+      if (!decoded) return null;
+      var o;
+      try { o = JSON.parse(decoded); } catch (e) { return null; }
+      var host = String(o.add || '');
+      var port = parseInt(o.port, 10) || 0;
+      if (!host || !o.id) return null;
+      out = { type: 'vmess', tag: 'proxy', server: host, server_port: port,
+              uuid: String(o.id), alter_id: parseInt(o.aid, 10) || 0,
+              security: o.scy || 'auto' };
+      if (String(o.tls || '').toLowerCase() === 'tls') {
+        var mt = { enabled: true, server_name: o.sni || o.host || host };
+        if (o.fp) mt.utls = { enabled: true, fingerprint: o.fp };
+        out.tls = mt;
+      }
+      var net = String(o.net || '').toLowerCase();
+      if (net === 'ws') {
+        var mws = { type: 'ws', path: o.path || '/' };
+        if (o.host) mws.headers = { Host: o.host };
+        out.transport = mws;
+      } else if (net === 'grpc') {
+        out.transport = { type: 'grpc', service_name: o.path || '' };
+      } else if (net === 'h2' || net === 'http') {
+        out.transport = { type: 'http', path: o.path || '/',
+                          host: o.host ? [o.host] : [host] };
+      }
+      label = o.ps || 'vmess-' + host;
+    } else if (scheme === 'ss') {
+      var s = body;
+      var hash = s.indexOf('#');
+      if (hash >= 0) s = s.slice(0, hash);
+      var qm = s.indexOf('?');
+      if (qm >= 0) s = s.slice(0, qm);
+      var userinfo = '', hp = '';
+      var at = s.lastIndexOf('@');
+      if (at >= 0) {
+        userinfo = s.slice(0, at);
+        hp = s.slice(at + 1);
+      } else {
+        var whole = b64(s);
+        if (!whole) return null;
+        var lastAt = whole.lastIndexOf('@');
+        if (lastAt < 0) return null;
+        userinfo = whole.slice(0, lastAt);
+        hp = whole.slice(lastAt + 1);
+      }
+      var decodedUser = b64(userinfo) || pct(userinfo);
+      var colon = decodedUser.indexOf(':');
+      if (colon < 0) return null;
+      var method = decodedUser.slice(0, colon);
+      var password = decodedUser.slice(colon + 1);
+      var hc = hp.lastIndexOf(':');
+      if (!method || hc < 0) return null;
+      var shost = hp.slice(0, hc);
+      var sport = parseInt(hp.slice(hc + 1), 10) || 0;
+      if (!shost) return null;
+      out = { type: 'shadowsocks', tag: 'proxy', server: shost, server_port: sport,
+              method: method, password: password };
+      var sh = text.indexOf('#');
+      label = sh >= 0 ? pct(text.slice(sh + 1)) : 'ss-' + shost;
+    } else {
+      return null;
+    }
+
+    var safe = safeName(label) || safeName(scheme + '-' + (out.server || ''));
+    return { name: safe, config: tunConfig(out) };
+  }
+
+  window.openAdd = openAdd;
+  window.closeAdd = closeAdd;
+  window.submitAdd = submitAdd;
+
   load(false);
-  setInterval(function () { if (!working && !renamingName && !pendingDelete) load(false); }, 15000);
+  // One read at a time: a slow answer used to stack up requests and make a
+  // healthy router look like a dead one.
+  setInterval(function () {
+    if (!working && !loading && !renamingName && !pendingDelete) load(false);
+  }, 20000);
 })();
 </script>
 </body>
