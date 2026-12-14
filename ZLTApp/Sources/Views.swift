@@ -2871,7 +2871,6 @@ struct CountryBadge: View {
             }
         }
         .frame(width: 24, height: 24)
-        .help(name.isEmpty ? "Country not recognised" : name)
         .accessibilityLabel(name.isEmpty ? "Country not recognised" : name)
     }
 }

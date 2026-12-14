@@ -74,7 +74,7 @@ function run(argv) {
     check(out.uuid === '11111111-2222-4333-8444-555555555555', 'uuid decoded');
     check(out.flow === 'xtls-rprx-vision', 'xtls=2 becomes Vision');
     check(out.tls && out.tls.enabled === true, 'TLS enabled');
-    check(out.tls.server_name === 'numpy.org', 'peer becomes SNI');
+    check(out.tls.server_name === 'example.com', 'peer becomes SNI');
     check(out.tls.utls && out.tls.utls.fingerprint === 'firefox', 'fingerprint honoured');
     check(out.tls.reality && out.tls.reality.enabled === true, 'pbk selects Reality');
     check(out.tls.reality.public_key === 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8',

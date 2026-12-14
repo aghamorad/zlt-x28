@@ -155,7 +155,7 @@ enum SingBox {
     }
 
     private static func parseTrojan(_ body: String, raw: String) -> ShareLink? {
-        guard var parts = split(body) else { return nil }
+        guard let parts = split(body) else { return nil }
         let password = percentDecode(parts.userinfo)
         guard !password.isEmpty else { return nil }
         let q = parts.query
@@ -170,7 +170,7 @@ enum SingBox {
     }
 
     private static func parseHysteria2(_ body: String, raw: String) -> ShareLink? {
-        guard var parts = split(body) else { return nil }
+        guard let parts = split(body) else { return nil }
         let password = percentDecode(parts.userinfo)
         guard !password.isEmpty else { return nil }
         let q = parts.query
@@ -286,7 +286,7 @@ enum SingBox {
     }
 
     private static func parseSocks(_ body: String, raw: String) -> ShareLink? {
-        guard var parts = split(body) else { return nil }
+        guard let parts = split(body) else { return nil }
         var outbound: [String: Any] = [
             "type": "socks", "tag": "proxy",
             "server": parts.host, "server_port": parts.port, "version": "5"
@@ -324,9 +324,10 @@ enum SingBox {
                 mode = "tls"
             }
         }
+        let headerHost = q["host"].flatMap { $0.isEmpty ? nil : $0 }
         let sni = q["sni"].flatMap { $0.isEmpty ? nil : $0 }
             ?? q["peer"].flatMap { $0.isEmpty ? nil : $0 }
-            ?? (q["host"]?.isEmpty == false ? q["host"] : host)
+            ?? headerHost ?? host
         let fingerprint = (q["fp"].flatMap { $0.isEmpty ? nil : $0 }
             ?? q["fingerprint"].flatMap { $0.isEmpty ? nil : $0 })
         switch mode {

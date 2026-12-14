@@ -28,12 +28,12 @@ subscriptions and refresh. The router was healthy the whole time.
   subscriptions. Run with `./ZLTApp/Tests/run.sh`.
 - `script/check_harness.py` verifies `WEB_VERSION == requiredWebVersion`, the
   subscription endpoints/UI wiring, the Edit menu actions, and shell syntax.
-- Live checks on 2026-12-14: added the pasted link from the Mac UI, added/refreshed/
+- Live checks on 2026-12-14: added a Shadowrocket-format link from the Mac UI, added/refreshed/
   deleted a base64 subscription from the phone page and the Mac UI, and verified
   the router status lost only the subscription-owned links.
 
 ## Evidence
 
 - Parser tests: Swift 20 passed, web 19 passed.
-- App v1.8.0 installed in `/Applications`; router `web: 4`.
-- Router API add of the exact link accepted and `sing-box check` passed.
+- App v1.8.0 installed in `Applications`; router `web: 4`.
+- Router API add of the test link accepted and `sing-box check` passed.

@@ -78,9 +78,9 @@ for needle, where, name in [
     ("contextMenu", views, "Mac rows have right-click actions"),
     ("Menu {", views, "Mac rows have a visible actions menu"),
     ("static func info", flag_code, "country-flag helper has info(title:host:)"),
-    ('"paste:"', app, "Edit > Paste menu exists"),
-    ('"copy:"', app, "Edit > Copy menu exists"),
-    ('"selectAll:"', app, "Edit > Select All menu exists"),
+    ("NSText.paste", app, "Edit > Paste menu exists"),
+    ("NSText.copy", app, "Edit > Copy menu exists"),
+    ("NSText.selectAll", app, "Edit > Select All menu exists"),
 ]:
     check(needle in where, name)
 

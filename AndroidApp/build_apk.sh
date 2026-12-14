@@ -40,7 +40,10 @@ jar cf "$BUILD/classes.jar" -C "$BUILD/classes" .
 (cd "$BUILD/dex" && zip -q "$BUILD/unaligned.apk" classes.dex)
 "$ZIPALIGN" -f 4 "$BUILD/unaligned.apk" "$BUILD/aligned.apk"
 
-KEYSTORE="$SDK_CACHE/mobox-release.jks"
+KEYSTORE="${ZLT_KEYSTORE:-$SDK_CACHE/mobox-release.jks}"
+: "${ZLT_KEYSTORE_PASS:?Set ZLT_KEYSTORE_PASS to sign the APK}"
+: "${ZLT_KEY_PASS:=$ZLT_KEYSTORE_PASS}"
+export ZLT_KEYSTORE_PASS ZLT_KEY_PASS
 OUT_APK="$HERE/ZLT-X28.apk"
 "$APKSIGNER" sign \
     --ks "$KEYSTORE" \
@@ -49,3 +52,4 @@ OUT_APK="$HERE/ZLT-X28.apk"
     --out "$OUT_APK" \
     "$BUILD/aligned.apk"
 
+ls -lh "$OUT_APK"

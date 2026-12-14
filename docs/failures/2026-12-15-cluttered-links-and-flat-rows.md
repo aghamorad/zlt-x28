@@ -25,6 +25,6 @@ Configs and links looked inconsistent between the phone page and the Mac app.
   context-menu helpers, Mac menu wiring and matching `web: 5` versions.
 - `load()` pauses background refreshes while a context menu is open; the
   `setInterval` guard also skips while any modal/add sheet is open.
-- Verified live with temporary configs: page right-click Delete (`temp-config-a`)
-  and Mac right-click Delete (`temp-config-b`); all three user links, the large
-  subscription and the active config remained untouched.
+- Verified live with temporary configs: right-click Delete through the page and
+  through the Mac app removed only the temporary config; existing user links,
+  subscriptions and the active config remained untouched.

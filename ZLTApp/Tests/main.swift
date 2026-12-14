@@ -31,7 +31,7 @@ if let link = SingBox.parse(shadowrocket) {
           "Shadowrocket xtls=2 becomes Vision flow")
     let tls = dictionary(link.outbound["tls"])
     check(tls["enabled"] as? Bool == true, "TLS is enabled")
-    check(tls["server_name"] as? String == "numpy.org", "peer becomes SNI")
+    check(tls["server_name"] as? String == "example.com", "peer becomes SNI")
     let utls = dictionary(tls["utls"])
     check(utls["fingerprint"] as? String == "firefox", "fingerprint= is honoured")
     let reality = dictionary(tls["reality"])
