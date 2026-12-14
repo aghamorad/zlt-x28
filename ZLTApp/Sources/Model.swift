@@ -53,6 +53,8 @@ struct ConfigEntry: Identifiable, Equatable {
     let name: String
     var endpoint: String
     var id: String { name }
+    var flag: String { CountryFlag.info(title: name, host: endpoint).flag }
+    var countryName: String { CountryFlag.info(title: name, host: endpoint).name }
 }
 
 struct TunnelStatus: Equatable {
@@ -111,6 +113,8 @@ struct LinkEntry: Identifiable, Equatable {
     var status: LinkStatus = .untested
     var id: String { name }
     var label: String { title.isEmpty ? server : title }
+    var flag: String { CountryFlag.info(title: label, host: server).flag }
+    var countryName: String { CountryFlag.info(title: label, host: server).name }
 }
 
 struct SubscriptionEntry: Identifiable, Equatable {
@@ -467,8 +471,8 @@ final class AppModel: ObservableObject {
 
     /// The phone page the router serves at /zlt/. nil = not asked yet.
     @Published var webAppReady: Bool?
-    /// The version of the page/API installed on the router. 4 adds subscription
-    /// links; anything lower is replaced on sight.
+    /// The version of the page/API installed on the router. 5 adds grouped,
+    /// collapsible link folders and country flags; anything lower is replaced.
     @Published var webVersion: Int = 0
     /// True when the router answered, the engine is installed, but a full status
     /// read did not come back. Screens say "busy", never "not installed".
@@ -1076,8 +1080,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The page version this build installs and expects. 4 = subscriptions.
-    static let requiredWebVersion = 4
+    /// The page version this build installs and expects. 5 = folder groups + flags.
+    static let requiredWebVersion = 5
 
     static func installWebAppFiles() async -> Bool {
         let root = AppResources.routerDirectory

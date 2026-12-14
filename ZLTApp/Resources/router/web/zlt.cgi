@@ -25,7 +25,7 @@ SB_DIR=/data/zltx28/singbox
 SB_LINKS=$SB_DIR/links
 SB_SUBS=$SB_DIR/subs
 SB_BIN=/data/zltx28/bin/sing-box
-WEB_VERSION=4
+WEB_VERSION=5
 TMP=/tmp/zlt-web.$$
 
 trap 'rm -f "$TMP"* 2>/dev/null' EXIT

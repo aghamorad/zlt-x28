@@ -1,3 +1,25 @@
+## ZLT X28 1.9.0
+
+**The Links list is now a clean, foldable folder view with flags.**
+
+- **Subscriptions are folders.** Each subscription has a chevron and a folder icon;
+  click it to collapse or expand its links. The collapsed folder shows how many
+  links it has and an "In use" marker if one of its links is active. Local links
+  that you added yourself live in a separate **Local VPNs** folder. Your open/closed
+  choice is remembered.
+- **Country flags.** Rows show a flag when the label already contains one, when
+  the label names a country (English or Persian), or when the hostname carries a
+  two-letter country code. Unknown countries get a neutral globe, never a guess.
+- **Right-click actions on every row, in both UIs.** Right-click (or long-press on
+  a phone, or use the visible ⋯ button) for Use, Test, Copy link/server, Rename,
+  Refresh, and Delete. Delete asks for confirmation first. The Mac app rows now
+  also highlight on hover and keep the active row quietly tinted.
+- **Phone page polish.** Counts on the Configs/Links tabs, a filter box when there
+  are more than two items, an updated-at timestamp, larger touch targets, a
+  right-click/long-press action menu, and cleaner icons. All existing actions
+  still work.
+- `web` is now version 5; the Mac app replaces older router pages on sight.
+
 ## ZLT X28 1.8.0
 
 **Your Shadowrocket link now imports, Cmd-V pastes, and subscriptions refresh.**

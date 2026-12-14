@@ -570,6 +570,7 @@ struct VPNView: View {
     @State private var showPasteSheet = false
     @State private var showSubscriptionSheet = false
     @State private var pendingSubscriptionRemoval: SubscriptionEntry?
+    @AppStorage("zlt.openGroups") private var openGroupsCSV = "local"
     @State private var splitUI = false
     @State private var killUI = false
 
@@ -632,7 +633,8 @@ struct VPNView: View {
                             + "what V2Ray, Shadowrocket and most providers hand out — you "
                             + "can copy them from a subscription or a chat message and paste "
                             + "them here. The router turns each one into its own tunnel and "
-                            + "sends the whole Wi-Fi through whichever one you pick.")
+                            + "sends the whole Wi-Fi through whichever one you pick. "
+                            + "Right-click a row, or press the ⋯ button, for its actions.")
 
                 InfoBox(title: "What is a subscription?",
                         text: "A subscription is one web address your provider gives you. "
@@ -990,9 +992,7 @@ struct VPNView: View {
         let active = entry.name == model.currentConfig
         let picked = selection.contains(entry.name)
         return HStack(spacing: 12) {
-            Circle()
-                .fill(active ? Theme.green : Theme.faint.opacity(0.45))
-                .frame(width: 8, height: 8)
+            CountryBadge(flag: entry.flag, name: entry.countryName)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
                     Text(entry.name)
@@ -1016,33 +1016,49 @@ struct VPNView: View {
             }
             .buttonStyle(.bordered)
             .disabled(active || model.busy != nil)
-            Button("Rename") {
-                renaming = entry
-            }
-            .buttonStyle(.bordered)
-            .help("Rename this config")
-            .disabled(model.busy != nil)
-            Button {
-                pendingRemoval = entry
+            Menu {
+                configActions(entry, active: active)
             } label: {
-                Image(systemName: "trash")
-                    .foregroundStyle(Theme.muted)
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 26, height: 28)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
-            .help("Delete this config from the router")
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Rename, copy or delete this config")
+            .accessibilityLabel("Actions for \(entry.name)")
             .disabled(model.busy != nil)
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 10)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(picked ? Theme.amber.opacity(0.14) : Color.clear))
+        .rowBackdrop(selected: picked, active: active)
         .contentShape(Rectangle())
         .onTapGesture { selectConfig(entry.name) }
         .contextMenu {
-            Button("Rename…") { renaming = entry }
-            Button("Delete", role: .destructive) { pendingRemoval = entry }
+            configActions(entry, active: active)
         }
         .onDeleteCommand { if !selection.isEmpty { confirmBulkDelete = true } }
+    }
+
+    @ViewBuilder
+    private func configActions(_ entry: ConfigEntry, active: Bool) -> some View {
+        Button(active ? "In use" : "Use this config") {
+            Task { await model.useConfig(entry.name) }
+        }
+        .disabled(active || model.busy != nil)
+        Button("Rename…") { renaming = entry }
+            .disabled(model.busy != nil)
+        Button("Copy name") { copyText(entry.name, say: "Name copied.") }
+        if !entry.endpoint.isEmpty {
+            Button("Copy server address") {
+                copyText(entry.endpoint, say: "Server address copied.")
+            }
+        }
+        Divider()
+        Button("Delete…", role: .destructive) { pendingRemoval = entry }
+            .disabled(model.busy != nil)
     }
 
     /// ⌘-click toggles one row, ⇧-click selects a range, a plain click selects
@@ -1131,45 +1147,197 @@ struct VPNView: View {
                               || model.busy != nil)
                 }
 
-                if !model.subscriptions.isEmpty {
-                    Divider()
-                    Text("Subscriptions").font(.system(size: 13, weight: .semibold))
-                    ForEach(Array(model.subscriptions.enumerated()), id: \.element.id) {
-                        index, entry in
-                        if index > 0 { Divider() }
-                        subscriptionRow(entry)
-                    }
-                }
-
                 if !model.sb.installed {
                     Text("The link engine installs with setup. Open Router setup and run "
                          + "it once, then paste links here.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                } else if model.links.isEmpty {
-                    Text("No links yet. Paste one above and press Add links.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 4)
                 } else {
                     Divider()
-                    ForEach(Array(model.links.enumerated()), id: \.element.id) {
-                        index, entry in
-                        if index > 0 { Divider() }
-                        linkRow(entry)
+                    localLinksGroup
+                    ForEach(model.subscriptions) { entry in
+                        Divider()
+                        subscriptionGroup(entry)
                     }
                 }
             }
         }
     }
 
+    private var localLinkEntries: [LinkEntry] {
+        let names = Set(model.subscriptions.map(\.name))
+        return model.links.filter { $0.sub.isEmpty || !names.contains($0.sub) }
+    }
+
+    private var groupSet: Set<String> {
+        Set(openGroupsCSV.split(separator: ",").map(String.init))
+    }
+
+    private func isGroupOpen(_ id: String) -> Bool {
+        groupSet.contains(id)
+    }
+
+    private func toggleGroup(_ id: String) {
+        var groups = groupSet
+        if groups.contains(id) { groups.remove(id) } else { groups.insert(id) }
+        openGroupsCSV = groups.sorted().joined(separator: ",")
+    }
+
+    private func subscriptionGroupID(_ name: String) -> String {
+        "sub:" + name
+    }
+
+    private func groupToggleLabel(open: Bool, title: String, meta: String,
+                                  active: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: open ? "chevron.down" : "chevron.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Theme.muted)
+                .frame(width: 12)
+            Image(systemName: "folder")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.amber)
+                .frame(width: 16)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(title)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(1)
+                    if active {
+                        Text("In use")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.green)
+                    }
+                }
+                Text(meta)
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var localLinksGroup: some View {
+        let entries = localLinkEntries
+        let open = isGroupOpen("local")
+        let active = entries.contains { $0.name == model.sb.active }
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                toggleGroup("local")
+            } label: {
+                groupToggleLabel(open: open, title: "Local VPNs",
+                                 meta: "\(entries.count) link\(entries.count == 1 ? "" : "s")",
+                                 active: active)
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, 6)
+            .padding(.horizontal, 8)
+            .rowBackdrop(active: active)
+            .accessibilityLabel("Local VPNs, \(entries.count) links, \(open ? "expanded" : "collapsed")")
+
+            if open {
+                if entries.isEmpty {
+                    Text("No local links yet. Paste one above and press Add links.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 28)
+                        .padding(.vertical, 8)
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(entries.enumerated()), id: \.element.id) {
+                            index, entry in
+                            if index > 0 { Divider().padding(.leading, 22) }
+                            linkRow(entry)
+                        }
+                    }
+                    .padding(.leading, 18)
+                }
+            }
+        }
+    }
+
+    private func subscriptionGroup(_ entry: SubscriptionEntry) -> some View {
+        let children = model.links.filter { $0.sub == entry.name }
+        let id = subscriptionGroupID(entry.name)
+        let open = isGroupOpen(id)
+        let active = children.contains { $0.name == model.sb.active }
+        let host = URL(string: entry.url)?.host ?? entry.url
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Button {
+                    toggleGroup(id)
+                } label: {
+                    groupToggleLabel(open: open, title: entry.name,
+                                     meta: "\(children.count) link\(children.count == 1 ? "" : "s") · \(host)",
+                                     active: active)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(entry.name), \(children.count) links, \(open ? "expanded" : "collapsed")")
+
+                Button("Refresh") {
+                    Task { await model.refreshSubscription(entry.name) }
+                }
+                .buttonStyle(.bordered)
+                .disabled(model.busy != nil)
+                .help("Re-download this subscription and update its links")
+
+                Menu {
+                    subscriptionActions(entry)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 26, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Refresh, copy or delete this subscription")
+                .accessibilityLabel("Actions for \(entry.name)")
+                .disabled(model.busy != nil)
+            }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 8)
+            .rowBackdrop(active: active)
+            .contextMenu {
+                subscriptionActions(entry)
+            }
+
+            if open {
+                if children.isEmpty {
+                    Text("This subscription has no links yet.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 28)
+                        .padding(.vertical, 8)
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(children.enumerated()), id: \.element.id) {
+                            index, child in
+                            if index > 0 { Divider().padding(.leading, 22) }
+                            linkRow(child)
+                        }
+                    }
+                    .padding(.leading, 18)
+                }
+            }
+        }
+    }
+
+    private func copyText(_ text: String, say message: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        model.notice = message
+    }
+
     private func linkRow(_ entry: LinkEntry) -> some View {
         let active = entry.name == model.sb.active
         let testing = entry.status == .testing
         return HStack(spacing: 12) {
-            Image(systemName: statusIcon(entry.status))
-                .foregroundStyle(statusColor(entry.status))
-                .frame(width: 16)
+            CountryBadge(flag: entry.flag, name: entry.countryName)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(entry.label)
@@ -1179,9 +1347,13 @@ struct VPNView: View {
                     if !entry.sub.isEmpty { Chip(text: entry.sub) }
                     if active { Chip(text: "In use", color: .green) }
                 }
-                Text(entry.status.summary)
-                    .font(.caption)
-                    .foregroundStyle(statusColor(entry.status))
+                HStack(spacing: 5) {
+                    Image(systemName: statusIcon(entry.status))
+                        .font(.system(size: 11))
+                    Text(entry.status.summary)
+                        .font(.caption)
+                }
+                .foregroundStyle(statusColor(entry.status))
                 Text(entry.server)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1198,51 +1370,68 @@ struct VPNView: View {
             }
             .disabled(active || model.busy != nil)
 
-            Button {
-                pendingLinkRemoval = entry
+            Menu {
+                linkActions(entry)
             } label: {
-                Image(systemName: "trash")
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 26, height: 28)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
-            .help("Delete this link from the router")
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Test, copy, switch or delete this link")
+            .accessibilityLabel("Actions for \(entry.label)")
             .disabled(model.busy != nil)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .rowBackdrop(active: active)
+        .contextMenu {
+            linkActions(entry)
+        }
     }
 
-    private func subscriptionRow(_ entry: SubscriptionEntry) -> some View {
-        let count = model.links.filter { $0.sub == entry.name }.count
-        let host = URL(string: entry.url)?.host ?? entry.url
-        return HStack(spacing: 12) {
-            Image(systemName: "arrow.triangle.2.circlepath")
-                .foregroundStyle(Theme.muted)
-                .frame(width: 16)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.name)
-                    .font(.body.weight(.medium))
-                    .lineLimit(1)
-                Text("\(count) link\(count == 1 ? "" : "s") · \(host)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer()
-            Button("Refresh") {
-                Task { await model.refreshSubscription(entry.name) }
-            }
-            .buttonStyle(.bordered)
-            .disabled(model.busy != nil)
-            .help("Re-download this subscription and update its links")
-            Button {
-                pendingSubscriptionRemoval = entry
-            } label: {
-                Image(systemName: "trash")
-            }
-            .buttonStyle(.borderless)
-            .help("Delete this subscription and every link it added")
-            .disabled(model.busy != nil)
+    @ViewBuilder
+    private func linkActions(_ entry: LinkEntry) -> some View {
+        let active = entry.name == model.sb.active
+        let testing = entry.status == .testing
+        Button(active ? "In use" : "Use this link") {
+            Task { await model.useLink(entry.name) }
         }
-        .padding(.vertical, 4)
+        .disabled(active || model.busy != nil)
+        Button(testing ? "Testing…" : "Test") {
+            Task { await model.testLink(entry.name) }
+        }
+        .disabled(model.busy != nil || testing)
+        if !entry.raw.isEmpty {
+            Button("Copy link") { copyText(entry.raw, say: "Link copied.") }
+        }
+        if !entry.server.isEmpty {
+            Button("Copy server address") {
+                copyText(entry.server, say: "Server address copied.")
+            }
+        }
+        Divider()
+        Button("Delete link…", role: .destructive) { pendingLinkRemoval = entry }
+            .disabled(model.busy != nil)
+    }
+
+    @ViewBuilder
+    private func subscriptionActions(_ entry: SubscriptionEntry) -> some View {
+        Button("Refresh now") {
+            Task { await model.refreshSubscription(entry.name) }
+        }
+        .disabled(model.busy != nil)
+        Button("Copy subscription address") {
+            copyText(entry.url, say: "Subscription address copied.")
+        }
+        Divider()
+        Button("Delete subscription…", role: .destructive) {
+            pendingSubscriptionRemoval = entry
+        }
+        .disabled(model.busy != nil)
     }
 
     private func statusIcon(_ status: LinkStatus) -> String {
@@ -2663,6 +2852,50 @@ struct Chip: View {
                 .font(Theme.label)
                 .foregroundStyle(color)
         }
+    }
+}
+
+struct CountryBadge: View {
+    let flag: String
+    let name: String
+
+    var body: some View {
+        Group {
+            if flag.isEmpty {
+                Image(systemName: "globe")
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(Theme.faint)
+            } else {
+                Text(flag)
+                    .font(.system(size: 17))
+            }
+        }
+        .frame(width: 24, height: 24)
+        .help(name.isEmpty ? "Country not recognised" : name)
+        .accessibilityLabel(name.isEmpty ? "Country not recognised" : name)
+    }
+}
+
+private struct RowBackdropModifier: ViewModifier {
+    let selected: Bool
+    let active: Bool
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(selected ? Theme.amber.opacity(0.14)
+                      : (active ? Theme.amber.opacity(0.065)
+                         : (hovering ? Theme.ink.opacity(0.045) : Color.clear))))
+            .animation(.easeOut(duration: 0.12), value: hovering)
+            .onHover { hovering = $0 }
+    }
+}
+
+extension View {
+    fileprivate func rowBackdrop(selected: Bool = false,
+                                 active: Bool = false) -> some View {
+        modifier(RowBackdropModifier(selected: selected, active: active))
     }
 }
 

@@ -104,5 +104,16 @@ function run(argv) {
     check(P.parseSubscription('not a subscription').length === 0,
           'junk subscription yields no links');
 
+    var F = window.ZLTFlags;
+    if (!F) throw new Error('Flag helper was not exposed');
+    check(F.info('🇺🇸 آمریکا', 'node-us1.example.com').flag === '🇺🇸',
+          'flag already in the label is kept');
+    check(F.info('Node 1', 'node.de.example.com').flag === '🇩🇪',
+          'hostname token gives DE flag');
+    check(F.info('آلمان', 'example.com').flag === '🇩🇪',
+          'Persian country name gives flag');
+    check(F.info('AmneziaVPN', '45.155.125.63:443').flag === '',
+          'unknown country gets the neutral badge');
+
     return 'Web parser tests: ' + passes + ' passed, 0 failed';
 }

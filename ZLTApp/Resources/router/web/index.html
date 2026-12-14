@@ -39,6 +39,14 @@
   }
   ::selection { background: rgba(224, 150, 68, 0.28); color: var(--ink); }
   :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+  * { scrollbar-width: thin; scrollbar-color: var(--elevated-hover) transparent; }
+  *::-webkit-scrollbar { width: 10px; height: 10px; }
+  *::-webkit-scrollbar-track { background: transparent; }
+  *::-webkit-scrollbar-thumb {
+    background: var(--elevated-hover);
+    border-radius: 999px;
+    border: 2px solid var(--bg);
+  }
 
   main {
     max-width: 540px;
@@ -57,11 +65,18 @@
     border-bottom: 1px solid var(--hairline);
   }
   .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
   .brand h1 {
     font-size: 20px;
     font-weight: 600;
     letter-spacing: -0.025em;
     margin: 0;
+  }
+  .updated {
+    color: var(--faint);
+    font-size: 11.5px;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
   }
   .dot {
     width: 8px;
@@ -242,6 +257,9 @@
   .panel-head {
     padding: 14px 16px;
     border-bottom: 1px solid var(--hairline);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
   .seg {
     display: grid;
@@ -263,19 +281,201 @@
     border-radius: 6px;
     cursor: pointer;
     touch-action: manipulation;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
     transition: background 180ms var(--ease), color 180ms var(--ease);
   }
   .seg button.active {
     background: var(--elevated);
     color: var(--ink);
   }
+  .tab-count, .group-count {
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--bg);
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .seg button.active .tab-count { background: var(--elevated-hover); color: var(--ink); }
+
+  .filter-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 4px 0 10px;
+    min-height: 40px;
+    background: var(--bg);
+    border: 1px solid var(--hairline);
+    border-radius: 8px;
+    transition: border-color 160ms var(--ease), background 160ms var(--ease);
+  }
+  .filter-wrap:focus-within { border-color: var(--amber); background: var(--bg); }
+  .filter-wrap > svg {
+    width: 15px;
+    height: 15px;
+    stroke: var(--faint);
+    fill: none;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    flex-shrink: 0;
+  }
+  .filter-wrap input {
+    min-width: 0;
+    flex: 1 1 auto;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 14px;
+    height: 38px;
+    padding: 0;
+    caret-color: var(--amber);
+  }
+  .filter-wrap input:focus-visible {
+    outline: 2px solid var(--amber);
+    outline-offset: -2px;
+    border-radius: 4px;
+  }
+  .filter-wrap input::placeholder { color: var(--faint); }
+  .filter-wrap input::-webkit-search-cancel-button { display: none; }
+  .filter-wrap button {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    width: 36px;
+    height: 36px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    touch-action: manipulation;
+    flex-shrink: 0;
+  }
+  .filter-wrap button svg {
+    width: 14px;
+    height: 14px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .filter-wrap button:hover { background: var(--elevated); color: var(--ink); }
+  }
 
   /* Config / link rows */
   .list-empty {
-    padding: 24px 18px;
+    padding: 18px;
     margin: 0;
     color: var(--muted);
     font-size: 14px;
+  }
+  .group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 15px 18px 0;
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+  .group-head + .list-empty { padding-top: 10px; }
+  .group { border-top: 1px solid var(--hairline); }
+  #subGroups > .group:first-child { border-top: 0; }
+  .group-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 12px 6px 8px;
+    min-height: 56px;
+  }
+  .group-toggle {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px;
+    border-radius: 8px;
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background 150ms var(--ease);
+  }
+  .group-toggle:active { background: var(--elevated); }
+  @media (hover: hover) and (pointer: fine) {
+    .group-toggle:hover { background: rgba(242, 234, 224, 0.035); }
+  }
+  .chevron, .folder-icon {
+    stroke: var(--muted);
+    fill: none;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+  .chevron { width: 14px; height: 14px; transition: transform 180ms var(--ease); }
+  .group.open .chevron { transform: rotate(90deg); }
+  .folder-icon { width: 17px; height: 17px; color: var(--amber); }
+  .group-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+  .group-line { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .group-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .group-meta {
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .group-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .group-children .item { padding-left: 46px; }
+  .group-children .item:first-child { border-top: 1px solid var(--hairline); }
+  .group-empty { padding: 2px 18px 14px 46px; color: var(--muted); font-size: 13px; }
+  .flag {
+    width: 24px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    line-height: 1;
+    flex-shrink: 0;
+    font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  }
+  .flag svg {
+    width: 17px;
+    height: 17px;
+    stroke: var(--faint);
+    fill: none;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   .item {
     display: flex;
@@ -284,8 +484,17 @@
     gap: 12px;
     padding: 14px 18px;
     border-top: 1px solid var(--hairline);
+    transition: background 150ms var(--ease);
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
   .item:first-child { border-top: 0; }
+  .item.active { background: rgba(224, 150, 68, 0.055); }
+  @media (hover: hover) and (pointer: fine) {
+    .item:hover { background: rgba(242, 234, 224, 0.035); }
+    .item.active:hover { background: rgba(224, 150, 68, 0.075); }
+  }
   .item-info { min-width: 0; flex: 1 1 auto; }
   .item-head { display: flex; align-items: center; gap: 8px; }
   .item-name {
@@ -324,8 +533,8 @@
     color: var(--ink);
     font-size: 13px;
     font-weight: 600;
-    min-height: 36px;
-    padding: 0 12px;
+    min-height: 40px;
+    padding: 0 13px;
     border-radius: 7px;
     cursor: pointer;
     touch-action: manipulation;
@@ -348,6 +557,14 @@
     color: var(--muted);
     padding: 0 10px;
   }
+  .chip-btn.kebab-btn {
+    width: 40px;
+    padding: 0;
+    background: transparent;
+    border-color: var(--hairline);
+    color: var(--muted);
+  }
+  .chip-btn.kebab-btn svg { width: 17px; height: 17px; stroke-width: 2; }
   @media (hover: hover) and (pointer: fine) {
     .chip-btn:hover:not(:disabled) { background: var(--elevated-hover); color: var(--ink); }
     .chip-btn.danger-ghost:hover:not(:disabled) {
@@ -355,13 +572,23 @@
       color: var(--red);
       background: rgba(224, 108, 90, 0.08);
     }
+    .chip-btn.kebab-btn:hover:not(:disabled) {
+      border-color: var(--hairline-strong);
+      background: var(--elevated-hover);
+      color: var(--ink);
+    }
   }
   .chip-btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 
   @media (max-width: 480px) {
     .item { flex-direction: column; align-items: stretch; gap: 10px; }
-    .actions { justify-content: flex-end; }
-    .chip-btn { min-height: 40px; }
+    .group-children .item { padding-left: 32px; }
+    .group-empty { padding-left: 32px; }
+    .actions { justify-content: flex-end; flex-wrap: wrap; }
+    .chip-btn, .chip-btn.kebab-btn { min-height: 44px; }
+    .chip-btn.kebab-btn { width: 44px; }
+    .filter-wrap input { font-size: 16px; }
+    .seg button { min-height: 42px; }
   }
 
   .hidden { display: none !important; }
@@ -384,6 +611,8 @@
   .modal {
     width: 100%;
     max-width: 380px;
+    max-height: calc(100dvh - 36px);
+    overflow-y: auto;
     background: var(--surface);
     border: 1px solid var(--hairline-strong);
     border-radius: 10px;
@@ -415,15 +644,22 @@
     color: var(--ink);
     font-size: 14px;
     font-weight: 600;
-    min-height: 40px;
+    min-height: 42px;
     padding: 0 16px;
     border-radius: 8px;
     cursor: pointer;
     touch-action: manipulation;
+    transition: background 150ms var(--ease), border-color 150ms var(--ease), transform 110ms var(--ease), opacity 150ms var(--ease);
   }
   .modal-btn.primary { background: var(--amber); border-color: var(--amber); color: var(--amber-ink); }
   .modal-btn.danger { background: var(--red); border-color: var(--red); color: #190c0a; }
   .modal-btn:disabled { opacity: 0.4; cursor: default; }
+  .modal-btn:active:not(:disabled) { transform: scale(0.97); }
+  @media (hover: hover) and (pointer: fine) {
+    .modal-btn:hover:not(:disabled) { background: var(--elevated-hover); }
+    .modal-btn.primary:hover:not(:disabled) { filter: brightness(1.06); background: var(--amber); }
+    .modal-btn.danger:hover:not(:disabled) { filter: brightness(1.06); background: var(--red); }
+  }
 
   /* Toast */
   #toast {
@@ -444,6 +680,7 @@
     transition: opacity 180ms var(--ease), transform 180ms var(--ease);
   }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  #toast.show { pointer-events: auto; cursor: pointer; }
 
   .spin {
     display: inline-block;
@@ -481,6 +718,7 @@
     text-align: left;
     cursor: pointer;
     touch-action: manipulation;
+    transition: background 150ms var(--ease);
   }
   .add-row svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; }
   @media (hover: hover) and (pointer: fine) { .add-row:hover { background: var(--elevated); } }
@@ -523,6 +761,74 @@
   .file-pick svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
   .file-pick input { display: none; }
 
+  /* Right-click / long-press action menu */
+  .context-menu {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 60;
+    min-width: 204px;
+    max-width: min(286px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+    padding: 6px;
+    background: var(--elevated);
+    border: 1px solid var(--hairline-strong);
+    border-radius: 10px;
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+    transform-origin: top left;
+    pointer-events: none;
+    transition: opacity 120ms var(--ease), transform 120ms var(--ease);
+  }
+  .context-menu.open { opacity: 1; transform: none; pointer-events: auto; }
+  .ctx-title {
+    padding: 8px 10px 6px;
+    color: var(--faint);
+    font-size: 12px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .ctx-item {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 42px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .ctx-item svg {
+    width: 15px;
+    height: 15px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+  .ctx-item.danger { color: var(--red); }
+  .ctx-item:disabled { opacity: 0.4; cursor: default; }
+  .ctx-item:active:not(:disabled) { background: var(--elevated-hover); }
+  @media (hover: hover) and (pointer: fine) {
+    .ctx-item:hover:not(:disabled) { background: var(--elevated-hover); }
+  }
+  .ctx-sep { height: 1px; margin: 5px 6px; background: var(--hairline); }
+  @media (max-width: 480px) {
+    .ctx-item { min-height: 46px; }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; animation: none !important; }
   }
@@ -533,7 +839,10 @@
   <header>
     <div class="brand">
       <span class="dot" id="statusDot"></span>
-      <h1>ZLT X28</h1>
+      <div class="brand-copy">
+        <h1>ZLT X28</h1>
+        <span class="updated" id="updatedAt">Checking router…</span>
+      </div>
     </div>
     <button class="icon-btn" id="refreshBtn" onclick="load(true)" aria-label="Refresh status" title="Refresh">
       <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
@@ -590,8 +899,19 @@
   <section class="panel">
     <div class="panel-head">
       <div class="seg" role="tablist">
-        <button id="tabConfigs" class="active" role="tab" onclick="setTab('configs')">Configs</button>
-        <button id="tabLinks" role="tab" onclick="setTab('links')">Links</button>
+        <button id="tabConfigs" class="active" role="tab" onclick="setTab('configs')">
+          <span>Configs</span><span class="tab-count" id="configCount">0</span>
+        </button>
+        <button id="tabLinks" role="tab" onclick="setTab('links')">
+          <span>Links</span><span class="tab-count" id="linkCount">0</span>
+        </button>
+      </div>
+      <div class="filter-wrap hidden" id="filterWrap">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+        <input type="search" id="filterInput" placeholder="Filter by name or server" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Filter this list">
+        <button type="button" id="filterClear" aria-label="Clear filter" title="Clear filter">
+          <svg viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+        </button>
       </div>
     </div>
 
@@ -605,14 +925,13 @@
     </div>
 
     <div id="links" class="hidden">
+      <div id="subGroups"></div>
       <p class="list-empty" id="subsEmpty">No subscriptions yet.</p>
-      <div id="subList"></div>
       <button class="add-row" onclick="openAdd('sub')">
         <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         <span>Add a subscription</span>
       </button>
-      <p class="list-empty" id="linksEmpty">No links on the router yet.</p>
-      <div id="linkList"></div>
+      <div id="localGroup"></div>
       <button class="add-row" onclick="openAdd('link')">
         <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         <span>Add a share link</span>
@@ -674,6 +993,12 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 
+<!-- Right-click / long-press action menu -->
+<div class="context-menu" id="contextMenu" role="menu" aria-hidden="true">
+  <div class="ctx-title" id="contextMenuTitle"></div>
+  <div id="contextMenuItems"></div>
+</div>
+
 <script>
 (function () {
   var API = '/cgi-bin/zlt';
@@ -683,6 +1008,21 @@
   var pendingDelete = null;
   var working = false;
   var loading = false;
+  var contextMenuReturnFocus = null;
+  var contextMenuButtons = [];
+  var longPressTimer = null;
+  var longPressOrigin = null;
+  var addOpen = false;
+
+  var MENU_ICONS = {
+    use: '<svg viewBox="0 0 24 24"><polyline points="5 12 10 17 19 8"/></svg>',
+    test: '<svg viewBox="0 0 24 24"><polyline points="3 12 7 12 10 5 14 19 17 12 21 12"/></svg>',
+    copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>',
+    rename: '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+    refresh: '<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>',
+    trash: '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
+    more: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>'
+  };
 
   function toast(msg) {
     var t = document.getElementById('toast');
@@ -690,6 +1030,172 @@
     t.classList.add('show');
     clearTimeout(t._h);
     t._h = setTimeout(function () { t.classList.remove('show'); }, 4500);
+  }
+
+  function copyText(text, okMessage) {
+    if (!text) return;
+    function fallback() {
+      var area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(area);
+      toast(ok ? (okMessage || 'Copied.') : 'Copying did not work here. Select and copy it by hand.');
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        toast(okMessage || 'Copied.');
+      }).catch(fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  function currentFilter() {
+    var wrap = document.getElementById('filterWrap');
+    if (!wrap || wrap.classList.contains('hidden')) return '';
+    return document.getElementById('filterInput').value.trim().toLowerCase();
+  }
+
+  function matchesFilter(values) {
+    var q = currentFilter();
+    if (!q) return true;
+    return values.join(' ').toLowerCase().indexOf(q) >= 0;
+  }
+
+  function updateFilterVisibility() {
+    var wrap = document.getElementById('filterWrap');
+    var total = tab === 'configs'
+      ? (state.configs || []).length
+      : ((state.links || []).length + (state.subs || []).length);
+    var show = total > 2;
+    wrap.classList.toggle('hidden', !show);
+    if (!show) document.getElementById('filterInput').value = '';
+  }
+
+  function closeContextMenu() {
+    var menu = document.getElementById('contextMenu');
+    if (!menu || !menu.classList.contains('open')) return;
+    menu.classList.remove('open');
+    menu.setAttribute('aria-hidden', 'true');
+    contextMenuButtons = [];
+    if (contextMenuReturnFocus && contextMenuReturnFocus.focus) {
+      var target = contextMenuReturnFocus;
+      contextMenuReturnFocus = null;
+      setTimeout(function () { try { target.focus({ preventScroll: true }); } catch (e) {} }, 0);
+    }
+  }
+
+  function isContextMenuOpen() {
+    var menu = document.getElementById('contextMenu');
+    return !!(menu && menu.classList.contains('open'));
+  }
+
+  function moveContextFocus(delta) {
+    if (!contextMenuButtons.length) return;
+    var active = document.activeElement;
+    var index = contextMenuButtons.indexOf(active);
+    if (index < 0) index = delta > 0 ? -1 : 0;
+    index = (index + delta + contextMenuButtons.length) % contextMenuButtons.length;
+    contextMenuButtons[index].focus({ preventScroll: true });
+  }
+
+  function openContextMenu(x, y, title, items) {
+    var menu = document.getElementById('contextMenu');
+    var titleEl = document.getElementById('contextMenuTitle');
+    var box = document.getElementById('contextMenuItems');
+    titleEl.textContent = title || '';
+    titleEl.classList.toggle('hidden', !title);
+    box.innerHTML = '';
+    contextMenuButtons = [];
+    items.forEach(function (item) {
+      if (item.separator) {
+        var sep = document.createElement('div');
+        sep.className = 'ctx-sep';
+        box.appendChild(sep);
+        return;
+      }
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ctx-item' + (item.danger ? ' danger' : '');
+      btn.setAttribute('role', 'menuitem');
+      if (item.icon && MENU_ICONS[item.icon]) btn.innerHTML = MENU_ICONS[item.icon];
+      var label = document.createElement('span');
+      label.textContent = item.label;
+      btn.appendChild(label);
+      if (item.disabled) btn.disabled = true;
+      btn.addEventListener('click', function (event) {
+        event.stopPropagation();
+        closeContextMenu();
+        if (item.run) item.run();
+      });
+      box.appendChild(btn);
+      if (!item.disabled) contextMenuButtons.push(btn);
+    });
+    menu.style.left = '0px';
+    menu.style.top = '0px';
+    menu.classList.add('open');
+    menu.setAttribute('aria-hidden', 'false');
+    var width = menu.offsetWidth || 220;
+    var height = menu.offsetHeight || 200;
+    var maxX = Math.max(10, (window.innerWidth || 1024) - width - 10);
+    var maxY = Math.max(10, (window.innerHeight || 768) - height - 10);
+    menu.style.left = Math.max(10, Math.min(x, maxX)) + 'px';
+    menu.style.top = Math.max(10, Math.min(y, maxY)) + 'px';
+    if (contextMenuButtons.length) contextMenuButtons[0].focus({ preventScroll: true });
+  }
+
+  function openMenuFromButton(button, title, itemsFactory) {
+    var rect = button.getBoundingClientRect();
+    contextMenuReturnFocus = button;
+    openContextMenu(rect.right - 200, rect.bottom + 6, title, itemsFactory());
+  }
+
+  function bindRowActions(row, title, itemsFactory) {
+    row.tabIndex = 0;
+    row.setAttribute('aria-haspopup', 'menu');
+    row.addEventListener('contextmenu', function (event) {
+      event.preventDefault();
+      contextMenuReturnFocus = row;
+      openContextMenu(event.clientX, event.clientY, title, itemsFactory());
+    });
+    row.addEventListener('keydown', function (event) {
+      if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+        event.preventDefault();
+        var rect = row.getBoundingClientRect();
+        contextMenuReturnFocus = row;
+        openContextMenu(rect.left + 18, rect.top + 18, title, itemsFactory());
+      }
+    });
+    row.addEventListener('pointerdown', function (event) {
+      if (event.pointerType === 'mouse') return;
+      if (event.target.closest && event.target.closest('button, input, textarea')) return;
+      longPressOrigin = { x: event.clientX, y: event.clientY };
+      clearTimeout(longPressTimer);
+      longPressTimer = setTimeout(function () {
+        longPressTimer = null;
+        contextMenuReturnFocus = row;
+        openContextMenu(event.clientX, event.clientY, title, itemsFactory());
+      }, 520);
+    });
+    function cancelLongPress() {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+      longPressOrigin = null;
+    }
+    row.addEventListener('pointermove', function (event) {
+      if (!longPressOrigin) return;
+      if (Math.abs(event.clientX - longPressOrigin.x) > 10
+        || Math.abs(event.clientY - longPressOrigin.y) > 10) cancelLongPress();
+    });
+    row.addEventListener('pointerup', cancelLongPress);
+    row.addEventListener('pointercancel', cancelLongPress);
+    row.addEventListener('pointerleave', cancelLongPress);
   }
 
   function setBusy(on, label) {
@@ -716,6 +1222,7 @@
 
   function load(manual) {
     if (loading) return;
+    if (manual) closeContextMenu();
     loading = true;
     var rBtn = document.getElementById('refreshBtn');
     if (manual) rBtn.classList.add('spinning');
@@ -724,9 +1231,20 @@
       rBtn.classList.remove('spinning');
       state = s;
       render();
+      var updated = document.getElementById('updatedAt');
+      if (updated) {
+        var now = new Date();
+        var hh = String(now.getHours());
+        var mm = String(now.getMinutes());
+        if (hh.length < 2) hh = '0' + hh;
+        if (mm.length < 2) mm = '0' + mm;
+        updated.textContent = 'Updated ' + hh + ':' + mm;
+      }
     }).catch(function (e) {
       loading = false;
       rBtn.classList.remove('spinning');
+      var updated = document.getElementById('updatedAt');
+      if (updated) updated.textContent = 'Cannot reach router';
       document.getElementById('statusDot').className = 'dot err';
       document.getElementById('hero').textContent = 'Cannot reach router';
       document.getElementById('hero').className = 'hero-title off';
@@ -776,108 +1294,581 @@
     splitEl.disabled = working;
     killEl.disabled = working;
 
+    document.getElementById('configCount').textContent = String((state.configs || []).length);
+    document.getElementById('linkCount').textContent =
+      String((state.links || []).length + (state.subs || []).length);
+    updateFilterVisibility();
+    renderLists();
+  }
+
+  function renderLists() {
     renderConfigs();
-    renderLinks();
-    renderSubs();
+    renderSubGroups();
+    renderLocalGroup();
+  }
+
+  // ---- Country flags for links -------------------------------------------------
+  // Providers put the country in the remarks, the host name, or both. Prefer a
+  // real flag already in the label; otherwise recognise common country names
+  // (English and Persian) and two-letter hostname codes.
+  var COUNTRY_LABELS = {
+    US: 'United States', GB: 'United Kingdom', DE: 'Germany', NL: 'Netherlands',
+    FR: 'France', FI: 'Finland', SE: 'Sweden', NO: 'Norway', DK: 'Denmark',
+    PL: 'Poland', AT: 'Austria', CH: 'Switzerland', IT: 'Italy', ES: 'Spain',
+    PT: 'Portugal', BE: 'Belgium', IE: 'Ireland', CZ: 'Czechia', RO: 'Romania',
+    BG: 'Bulgaria', HU: 'Hungary', GR: 'Greece', RU: 'Russia', UA: 'Ukraine',
+    TR: 'Turkey', AE: 'United Arab Emirates', SA: 'Saudi Arabia', QA: 'Qatar',
+    KW: 'Kuwait', OM: 'Oman', BH: 'Bahrain', IQ: 'Iraq', JO: 'Jordan',
+    LB: 'Lebanon', SY: 'Syria', EG: 'Egypt', MA: 'Morocco', TN: 'Tunisia',
+    DZ: 'Algeria', LY: 'Libya', NG: 'Nigeria', KE: 'Kenya', ZA: 'South Africa',
+    IN: 'India', PK: 'Pakistan', BD: 'Bangladesh', LK: 'Sri Lanka', NP: 'Nepal',
+    CN: 'China', HK: 'Hong Kong', TW: 'Taiwan', JP: 'Japan', KR: 'South Korea',
+    SG: 'Singapore', MY: 'Malaysia', ID: 'Indonesia', TH: 'Thailand',
+    VN: 'Vietnam', PH: 'Philippines', AU: 'Australia', NZ: 'New Zealand',
+    CA: 'Canada', MX: 'Mexico', BR: 'Brazil', AR: 'Argentina', CL: 'Chile',
+    CO: 'Colombia', PE: 'Peru', IR: 'Iran', IL: 'Israel', AM: 'Armenia',
+    AZ: 'Azerbaijan', GE: 'Georgia', KZ: 'Kazakhstan', UZ: 'Uzbekistan',
+    KG: 'Kyrgyzstan', TJ: 'Tajikistan', TM: 'Turkmenistan', MD: 'Moldova',
+    RS: 'Serbia', HR: 'Croatia', SK: 'Slovakia', SI: 'Slovenia',
+    LT: 'Lithuania', LV: 'Latvia', EE: 'Estonia', IS: 'Iceland',
+    LU: 'Luxembourg', MT: 'Malta', CY: 'Cyprus'
+  };
+  var COUNTRY_NAMES = [
+    ['united states of america', 'US'], ['united states', 'US'], ['usa', 'US'],
+    ['america', 'US'], ['آمریکا', 'US'], ['امریکا', 'US'], ['ایالات متحده', 'US'],
+    ['united kingdom', 'GB'], ['britain', 'GB'], ['england', 'GB'], ['uk', 'GB'],
+    ['انگلستان', 'GB'], ['انگلیس', 'GB'], ['بریتانیا', 'GB'],
+    ['germany', 'DE'], ['deutschland', 'DE'], ['آلمان', 'DE'],
+    ['netherlands', 'NL'], ['holland', 'NL'], ['هلند', 'NL'],
+    ['france', 'FR'], ['فرانسه', 'FR'], ['finland', 'FI'], ['فنلاند', 'FI'],
+    ['sweden', 'SE'], ['سوئد', 'SE'], ['norway', 'NO'], ['نروژ', 'NO'],
+    ['denmark', 'DK'], ['دانمارک', 'DK'], ['poland', 'PL'], ['لهستان', 'PL'],
+    ['austria', 'AT'], ['اتریش', 'AT'], ['switzerland', 'CH'], ['سوئیس', 'CH'],
+    ['سوییس', 'CH'], ['italy', 'IT'], ['ایتالیا', 'IT'], ['spain', 'ES'],
+    ['اسپانیا', 'ES'], ['portugal', 'PT'], ['پرتغال', 'PT'], ['belgium', 'BE'],
+    ['بلژیک', 'BE'], ['ireland', 'IE'], ['ایرلند', 'IE'], ['czech', 'CZ'],
+    ['چک', 'CZ'], ['romania', 'RO'], ['رومانی', 'RO'], ['bulgaria', 'BG'],
+    ['بلغارستان', 'BG'], ['hungary', 'HU'], ['مجارستان', 'HU'], ['greece', 'GR'],
+    ['یونان', 'GR'], ['russia', 'RU'], ['روسیه', 'RU'], ['ukraine', 'UA'],
+    ['اوکراین', 'UA'], ['turkey', 'TR'], ['türkiye', 'TR'], ['ترکیه', 'TR'],
+    ['united arab emirates', 'AE'], ['uae', 'AE'], ['dubai', 'AE'],
+    ['امارات', 'AE'], ['دبی', 'AE'], ['saudi arabia', 'SA'], ['عربستان', 'SA'],
+    ['qatar', 'QA'], ['قطر', 'QA'], ['kuwait', 'KW'], ['کویت', 'KW'],
+    ['oman', 'OM'], ['عمان', 'OM'], ['bahrain', 'BH'], ['بحرین', 'BH'],
+    ['iraq', 'IQ'], ['عراق', 'IQ'], ['jordan', 'JO'], ['اردن', 'JO'],
+    ['lebanon', 'LB'], ['لبنان', 'LB'], ['syria', 'SY'], ['سوریه', 'SY'],
+    ['egypt', 'EG'], ['مصر', 'EG'], ['morocco', 'MA'], ['مراکش', 'MA'],
+    ['tunisia', 'TN'], ['تونس', 'TN'], ['algeria', 'DZ'], ['الجزایر', 'DZ'],
+    ['libya', 'LY'], ['لیبی', 'LY'], ['nigeria', 'NG'], ['نیجریه', 'NG'],
+    ['kenya', 'KE'], ['کنیا', 'KE'], ['south africa', 'ZA'], ['آفریقای جنوبی', 'ZA'],
+    ['india', 'IN'], ['هند', 'IN'], ['pakistan', 'PK'], ['پاکستان', 'PK'],
+    ['bangladesh', 'BD'], ['بنگلادش', 'BD'], ['sri lanka', 'LK'], ['سریلانکا', 'LK'],
+    ['nepal', 'NP'], ['نپال', 'NP'], ['china', 'CN'], ['چین', 'CN'],
+    ['hong kong', 'HK'], ['هنگ کنگ', 'HK'], ['taiwan', 'TW'], ['تایوان', 'TW'],
+    ['japan', 'JP'], ['ژاپن', 'JP'], ['south korea', 'KR'], ['korea', 'KR'],
+    ['کره جنوبی', 'KR'], ['کره', 'KR'], ['singapore', 'SG'], ['سنگاپور', 'SG'],
+    ['malaysia', 'MY'], ['مالزی', 'MY'], ['indonesia', 'ID'], ['اندونزی', 'ID'],
+    ['thailand', 'TH'], ['تایلند', 'TH'], ['vietnam', 'VN'], ['ویتنام', 'VN'],
+    ['philippines', 'PH'], ['فیلیپین', 'PH'], ['australia', 'AU'], ['استرالیا', 'AU'],
+    ['new zealand', 'NZ'], ['نیوزیلند', 'NZ'], ['canada', 'CA'], ['کانادا', 'CA'],
+    ['mexico', 'MX'], ['مکزیک', 'MX'], ['brazil', 'BR'], ['برزیل', 'BR'],
+    ['argentina', 'AR'], ['آرژانتین', 'AR'], ['chile', 'CL'], ['شیلی', 'CL'],
+    ['colombia', 'CO'], ['کلمبیا', 'CO'], ['peru', 'PE'], ['پرو', 'PE'],
+    ['iran', 'IR'], ['ایران', 'IR'], ['israel', 'IL'], ['اسرائیل', 'IL'],
+    ['armenia', 'AM'], ['ارمنستان', 'AM'], ['azerbaijan', 'AZ'], ['آذربایجان', 'AZ'],
+    ['georgia', 'GE'], ['گرجستان', 'GE'], ['kazakhstan', 'KZ'], ['قزاقستان', 'KZ'],
+    ['uzbekistan', 'UZ'], ['ازبکستان', 'UZ'], ['kyrgyzstan', 'KG'], ['قرقیزستان', 'KG'],
+    ['tajikistan', 'TJ'], ['تاجیکستان', 'TJ'], ['turkmenistan', 'TM'], ['ترکمنستان', 'TM'],
+    ['moldova', 'MD'], ['مولداوی', 'MD'], ['serbia', 'RS'], ['صربستان', 'RS'],
+    ['croatia', 'HR'], ['کرواسی', 'HR'], ['slovakia', 'SK'], ['اسلواکی', 'SK'],
+    ['slovenia', 'SI'], ['اسلوونی', 'SI'], ['lithuania', 'LT'], ['لیتوانی', 'LT'],
+    ['latvia', 'LV'], ['لتونی', 'LV'], ['estonia', 'EE'], ['استونی', 'EE'],
+    ['iceland', 'IS'], ['ایسلند', 'IS'], ['luxembourg', 'LU'], ['لوکزامبورگ', 'LU'],
+    ['malta', 'MT'], ['مالت', 'MT'], ['cyprus', 'CY'], ['قبرس', 'CY']
+  ].sort(function (a, b) { return b[0].length - a[0].length; });
+  var ISO_CODES = {};
+  Object.keys(COUNTRY_LABELS).forEach(function (code) { ISO_CODES[code.toLowerCase()] = code; });
+  ISO_CODES.uk = 'GB';
+
+  function flagEmoji(code) {
+    code = String(code || '').toUpperCase();
+    if (code === 'UK') code = 'GB';
+    if (!/^[A-Z]{2}$/.test(code)) return '';
+    return String.fromCodePoint(0x1F1E6 + code.charCodeAt(0) - 65)
+         + String.fromCodePoint(0x1F1E6 + code.charCodeAt(1) - 65);
+  }
+
+  function flagInText(text) {
+    var value = String(text || '');
+    for (var i = 0; i < value.length;) {
+      var cp = value.codePointAt(i);
+      var size = cp > 0xFFFF ? 2 : 1;
+      if (cp >= 0x1F1E6 && cp <= 0x1F1FF) {
+        var next = i + size;
+        if (next < value.length) {
+          var cp2 = value.codePointAt(next);
+          if (cp2 >= 0x1F1E6 && cp2 <= 0x1F1FF) {
+            var code = String.fromCharCode(65 + cp - 0x1F1E6)
+                     + String.fromCharCode(65 + cp2 - 0x1F1E6);
+            return { code: code, flag: value.slice(i, next + 2) };
+          }
+        }
+      }
+      i += size;
+    }
+    return null;
+  }
+
+  function codeFromText(text) {
+    var value = String(text || '');
+    var found = flagInText(value);
+    if (found) return found.code;
+    var lower = value.toLowerCase();
+    for (var i = 0; i < COUNTRY_NAMES.length; i++) {
+      if (lower.indexOf(COUNTRY_NAMES[i][0]) >= 0) return COUNTRY_NAMES[i][1];
+    }
+    var codes = value.match(/\b[A-Z]{2}\b/g);
+    if (codes) {
+      for (var j = 0; j < codes.length; j++) {
+        var mapped = ISO_CODES[codes[j].toLowerCase()];
+        if (mapped) return mapped;
+      }
+    }
+    return '';
+  }
+
+  function codeFromHost(host) {
+    var parts = String(host || '').toLowerCase().split('.');
+    if (!parts.length) return '';
+    var labels = parts.length > 1 ? parts.slice(0, parts.length - 1) : parts;
+    var textCode = codeFromText(labels.join(' '));
+    if (textCode) return textCode;
+    var tokens = labels.join('-').split(/[^a-z0-9]+/);
+    for (var i = 0; i < tokens.length; i++) {
+      var token = tokens[i];
+      var m = token.match(/^([a-z]{2})\d*$/);
+      if (m) {
+        var mapped = ISO_CODES[m[1]];
+        if (mapped) return mapped;
+      }
+    }
+    if (parts.length > 1) {
+      var tld = parts[parts.length - 1];
+      if (tld !== 'ir') {
+        var tldCode = ISO_CODES[tld];
+        if (tldCode) return tldCode;
+      }
+    }
+    return '';
+  }
+
+  function countryInfo(title, host) {
+    var found = flagInText(title);
+    var code = found ? found.code : (codeFromText(title) || codeFromHost(host));
+    if (!found && code) found = { flag: flagEmoji(code), code: code };
+    if (found) {
+      return { flag: found.flag, code: code || found.code,
+               name: COUNTRY_LABELS[code || found.code] || '' };
+    }
+    return { flag: '', code: '', name: '' };
+  }
+
+  function makeFlagEl(info) {
+    var span = document.createElement('span');
+    span.className = 'flag';
+    if (info.flag) {
+      span.textContent = info.flag;
+      span.title = info.name || info.code || 'Country';
+      span.setAttribute('role', 'img');
+      span.setAttribute('aria-label', info.name || info.code || 'Country flag');
+    } else {
+      span.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 0 0 18 15 15 0 0 0 0-18Z"/></svg>';
+      span.title = 'Country not recognised';
+      span.setAttribute('role', 'img');
+      span.setAttribute('aria-label', 'Country not recognised');
+    }
+    return span;
+  }
+
+  function linkDisplay(l) {
+    var title = '', server = '';
+    if (l.link) {
+      var raw = l.link;
+      var hash = raw.indexOf('#');
+      if (hash >= 0) title = pct(raw.slice(hash + 1));
+      if (!title) {
+        var q = raw.indexOf('?');
+        if (q >= 0) {
+          raw.slice(q + 1).split('#')[0].split('&').forEach(function (pair) {
+            var eq = pair.indexOf('=');
+            if (eq < 0 || title) return;
+            var key = pct(pair.slice(0, eq)).toLowerCase();
+            if (key === 'remarks') title = pct(pair.slice(eq + 1));
+          });
+        }
+      }
+      try {
+        var built = buildLink(raw);
+        if (built) {
+          var out = built.config.outbounds[0];
+          if (out && out.server) {
+            server = out.server + (out.server_port ? ':' + out.server_port : '');
+          }
+        }
+      } catch (e) {}
+    }
+    if (!title) title = l.name;
+    return { title: title, server: server };
+  }
+
+  var collapseStore = (function () {
+    try { return JSON.parse(localStorage.getItem('zlt.collapsedGroups') || '{}') || {}; }
+    catch (e) { return {}; }
+  })();
+
+  function isGroupCollapsed(id) {
+    if (Object.prototype.hasOwnProperty.call(collapseStore, id)) {
+      return !!collapseStore[id];
+    }
+    return id !== 'local';
+  }
+
+  function toggleGroup(id) {
+    collapseStore[id] = !isGroupCollapsed(id);
+    try { localStorage.setItem('zlt.collapsedGroups', JSON.stringify(collapseStore)); } catch (e) {}
+    renderLists();
+  }
+
+  function makeKebabButton(title, itemsFactory) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'chip-btn kebab-btn';
+    btn.innerHTML = MENU_ICONS.more;
+    btn.setAttribute('aria-label', 'Actions for ' + title);
+    btn.setAttribute('aria-haspopup', 'menu');
+    btn.title = 'Actions';
+    btn.addEventListener('click', function (event) {
+      event.stopPropagation();
+      openMenuFromButton(btn, title, itemsFactory);
+    });
+    return btn;
+  }
+
+  function makeIconAction(label, icon, onClick, disabled) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'chip-btn kebab-btn';
+    btn.innerHTML = MENU_ICONS[icon] || MENU_ICONS.more;
+    btn.setAttribute('aria-label', label);
+    btn.title = label.replace(/…$/, '');
+    if (disabled) btn.disabled = true;
+    btn.addEventListener('click', function (event) {
+      event.stopPropagation();
+      btn.disabled = true;
+      onClick();
+    });
+    return btn;
+  }
+
+  function configMenuItems(c) {
+    var inUse = c.name === (state.awg && state.awg.config);
+    return [
+      { label: inUse ? 'In use' : 'Use this config', icon: 'use',
+        disabled: inUse || working,
+        run: function () { act('awg_use', { name: c.name }, 'Switching to ' + c.name + '…'); } },
+      { label: 'Rename…', icon: 'rename', disabled: working,
+        run: function () { openRename(c.name); } },
+      { label: 'Copy name', icon: 'copy',
+        run: function () { copyText(c.name, 'Name copied.'); } },
+      { label: 'Copy server address', icon: 'copy', disabled: !c.endpoint,
+        run: function () { copyText(c.endpoint, 'Server address copied.'); } },
+      { separator: true },
+      { label: 'Delete…', icon: 'trash', danger: true, disabled: working,
+        run: function () { openDelete('config', c.name); } }
+    ];
   }
 
   function renderConfigs() {
     var box = document.getElementById('configList');
     var empty = document.getElementById('configsEmpty');
-    var list = state.configs || [];
+    var all = state.configs || [];
+    var list = all.filter(function (c) { return matchesFilter([c.name, c.endpoint || '']); });
+    var q = currentFilter();
+    empty.textContent = q ? 'No configs match this filter.' : 'No configs on the router yet.';
     empty.classList.toggle('hidden', list.length > 0);
     box.innerHTML = '';
     list.forEach(function (c) {
       var inUse = c.name === (state.awg && state.awg.config);
+      var host = String(c.endpoint || '').split(':')[0];
+      var place = countryInfo(c.name, host);
       var row = document.createElement('div');
-      row.className = 'item';
-      row.innerHTML =
-        '<div class="item-info">'
-        + '<div class="item-head"><span class="item-name"></span>'
-        + (inUse ? '<span class="inuse-tag">Active</span>' : '') + '</div>'
-        + '<div class="item-ep"></div>'
-        + '</div>'
-        + '<div class="actions">'
-        + '<button class="chip-btn" data-act="use">' + (inUse ? 'In use' : 'Use') + '</button>'
-        + '<button class="chip-btn ghost" data-act="rename" title="Rename">'
-        + '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>'
-        + '<span>Rename</span></button>'
-        + '<button class="chip-btn danger-ghost" data-act="del" aria-label="Delete" title="Delete">'
-        + '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>'
-        + '</button>'
-        + '</div>';
-      row.querySelector('.item-name').textContent = c.name;
-      row.querySelector('.item-ep').textContent = c.endpoint || 'No endpoint';
-      var useBtn = row.querySelector('[data-act="use"]');
+      row.className = 'item' + (inUse ? ' active' : '');
+      var info = document.createElement('div');
+      info.className = 'item-info';
+      var head = document.createElement('div');
+      head.className = 'item-head';
+      head.appendChild(makeFlagEl(place));
+      var name = document.createElement('span');
+      name.className = 'item-name';
+      name.textContent = c.name;
+      name.title = c.name;
+      head.appendChild(name);
+      if (inUse) {
+        var tag = document.createElement('span');
+        tag.className = 'inuse-tag';
+        tag.textContent = 'Active';
+        head.appendChild(tag);
+      }
+      info.appendChild(head);
+      var ep = document.createElement('div');
+      ep.className = 'item-ep';
+      ep.textContent = c.endpoint || 'No server address in this file';
+      ep.title = ep.textContent;
+      info.appendChild(ep);
+      row.appendChild(info);
+      var actions = document.createElement('div');
+      actions.className = 'actions';
+      var useBtn = document.createElement('button');
+      useBtn.type = 'button';
+      useBtn.className = 'chip-btn';
+      useBtn.textContent = inUse ? 'In use' : 'Use';
       useBtn.disabled = inUse || working;
-      useBtn.onclick = function () { act('awg_use', {name: c.name}, 'Switching to ' + c.name + '…'); };
-      row.querySelector('[data-act="rename"]').onclick = function () { openRename(c.name); };
-      row.querySelector('[data-act="del"]').onclick = function () { openDelete('config', c.name); };
+      useBtn.onclick = function () {
+        act('awg_use', { name: c.name }, 'Switching to ' + c.name + '…');
+      };
+      actions.appendChild(useBtn);
+      actions.appendChild(makeKebabButton(c.name, function () { return configMenuItems(c); }));
+      row.appendChild(actions);
+      bindRowActions(row, c.name, function () { return configMenuItems(c); });
       box.appendChild(row);
     });
   }
 
-  function renderLinks() {
-    var box = document.getElementById('linkList');
-    var empty = document.getElementById('linksEmpty');
-    var list = state.links || [];
-    empty.classList.toggle('hidden', list.length > 0);
-    box.innerHTML = '';
-    list.forEach(function (l) {
-      var inUse = l.name === (state.sb && state.sb.link);
-      var row = document.createElement('div');
-      row.className = 'item';
-      row.innerHTML =
-        '<div class="item-info">'
-        + '<div class="item-head"><span class="item-name"></span>'
-        + (inUse ? '<span class="inuse-tag">Active</span>' : '') + '</div>'
-        + '<div class="item-ep"></div>'
-        + '</div>'
-        + '<div class="actions">'
-        + '<button class="chip-btn" data-act="use">' + (inUse ? 'In use' : 'Use') + '</button>'
-        + '<button class="chip-btn danger-ghost" data-act="del" aria-label="Delete" title="Delete">'
-        + '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>'
-        + '</button>'
-        + '</div>';
-      row.querySelector('.item-name').textContent = l.name;
-      row.querySelector('.item-ep').textContent = l.sub ? ('From ' + l.sub) : 'Share link';
-      var useBtn = row.querySelector('[data-act="use"]');
-      useBtn.disabled = inUse || working;
-      useBtn.onclick = function () { act('sb_use', {name: l.name}, 'Switching to ' + l.name + '…'); };
-      row.querySelector('[data-act="del"]').onclick = function () { openDelete('link', l.name); };
-      box.appendChild(row);
-    });
+  function linkMenuItems(l) {
+    var inUse = l.name === (state.sb && state.sb.link);
+    var info = linkDisplay(l);
+    return [
+      { label: inUse ? 'In use' : 'Use this link', icon: 'use',
+        disabled: inUse || working,
+        run: function () { act('sb_use', { name: l.name }, 'Switching to ' + info.title + '…'); } },
+      { label: 'Copy link', icon: 'copy', disabled: !l.link,
+        run: function () { copyText(l.link, 'Link copied.'); } },
+      { label: 'Copy server address', icon: 'copy', disabled: !info.server,
+        run: function () { copyText(info.server, 'Server address copied.'); } },
+      { separator: true },
+      { label: 'Delete…', icon: 'trash', danger: true, disabled: working,
+        run: function () { openDelete('link', l.name); } }
+    ];
   }
 
-  function renderSubs() {
-    var box = document.getElementById('subList');
+  function buildLinkRow(l) {
+    var inUse = l.name === (state.sb && state.sb.link);
+    var info = linkDisplay(l);
+    var host = String(info.server || '').split(':')[0];
+    var place = countryInfo(info.title, host);
+    var row = document.createElement('div');
+    row.className = 'item' + (inUse ? ' active' : '');
+    var infoBox = document.createElement('div');
+    infoBox.className = 'item-info';
+    var head = document.createElement('div');
+    head.className = 'item-head';
+    head.appendChild(makeFlagEl(place));
+    var name = document.createElement('span');
+    name.className = 'item-name';
+    name.textContent = info.title;
+    name.title = info.title;
+    head.appendChild(name);
+    if (inUse) {
+      var tag = document.createElement('span');
+      tag.className = 'inuse-tag';
+      tag.textContent = 'Active';
+      head.appendChild(tag);
+    }
+    infoBox.appendChild(head);
+    var ep = document.createElement('div');
+    ep.className = 'item-ep';
+    ep.textContent = (info.server || 'Share link') + (l.sub ? ' · ' + l.sub : '');
+    ep.title = ep.textContent;
+    infoBox.appendChild(ep);
+    row.appendChild(infoBox);
+    var actions = document.createElement('div');
+    actions.className = 'actions';
+    var useBtn = document.createElement('button');
+    useBtn.type = 'button';
+    useBtn.className = 'chip-btn';
+    useBtn.textContent = inUse ? 'In use' : 'Use';
+    useBtn.disabled = inUse || working;
+    useBtn.onclick = function () {
+      act('sb_use', { name: l.name }, 'Switching to ' + info.title + '…');
+    };
+    actions.appendChild(useBtn);
+    actions.appendChild(makeKebabButton(info.title, function () { return linkMenuItems(l); }));
+    row.appendChild(actions);
+    bindRowActions(row, info.title, function () { return linkMenuItems(l); });
+    return row;
+  }
+
+  function subscriptionMenuItems(s) {
+    return [
+      { label: 'Refresh now', icon: 'refresh', disabled: working,
+        run: function () { refreshSubscription(s.name); } },
+      { label: 'Copy subscription address', icon: 'copy',
+        run: function () { copyText(s.url, 'Subscription address copied.'); } },
+      { separator: true },
+      { label: 'Delete subscription…', icon: 'trash', danger: true, disabled: working,
+        run: function () { openDelete('sub', s.name); } }
+    ];
+  }
+
+  function buildGroupRow(id, title, meta, open, activeText, actionsFactory) {
+    var group = document.createElement('div');
+    group.className = 'group' + (open ? ' open' : '');
+    var row = document.createElement('div');
+    row.className = 'group-row';
+    var toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'group-toggle';
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    toggle.innerHTML =
+      '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 6 15 12 9 18"/></svg>'
+      + '<svg class="folder-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>';
+    var copy = document.createElement('span');
+    copy.className = 'group-copy';
+    var line = document.createElement('span');
+    line.className = 'group-line';
+    var name = document.createElement('span');
+    name.className = 'group-name';
+    name.textContent = title;
+    name.title = title;
+    line.appendChild(name);
+    if (activeText) {
+      var tag = document.createElement('span');
+      tag.className = 'inuse-tag';
+      tag.textContent = activeText;
+      line.appendChild(tag);
+    }
+    copy.appendChild(line);
+    var metaEl = document.createElement('span');
+    metaEl.className = 'group-meta';
+    metaEl.textContent = meta;
+    metaEl.title = meta;
+    copy.appendChild(metaEl);
+    toggle.appendChild(copy);
+    toggle.addEventListener('click', function (event) {
+      event.stopPropagation();
+      toggleGroup(id);
+    });
+    row.appendChild(toggle);
+    if (actionsFactory) {
+      var actions = document.createElement('div');
+      actions.className = 'group-actions';
+      actionsFactory(actions);
+      row.appendChild(actions);
+    }
+    group.appendChild(row);
+    return group;
+  }
+
+  function renderSubGroups() {
+    var box = document.getElementById('subGroups');
     var empty = document.getElementById('subsEmpty');
-    var list = state.subs || [];
-    empty.classList.toggle('hidden', list.length > 0);
     box.innerHTML = '';
-    list.forEach(function (s) {
-      var count = (state.links || []).filter(function (l) { return l.sub === s.name; }).length;
-      var row = document.createElement('div');
-      row.className = 'item';
-      row.innerHTML =
-        '<div class="item-info">'
-        + '<div class="item-head"><span class="item-name"></span>'
-        + '<span class="inuse-tag">Subscription</span></div>'
-        + '<div class="item-ep"></div>'
-        + '</div>'
-        + '<div class="actions">'
-        + '<button class="chip-btn" data-act="refresh">Refresh</button>'
-        + '<button class="chip-btn danger-ghost" data-act="del" aria-label="Delete subscription" title="Delete subscription">'
-        + '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>'
-        + '</button>'
-        + '</div>';
-      row.querySelector('.item-name').textContent = s.name;
-      row.querySelector('.item-ep').textContent =
-        count + (count === 1 ? ' link' : ' links') + ' · refresh keeps this list current';
-      row.querySelector('[data-act="refresh"]').onclick = function () { refreshSubscription(s.name); };
-      row.querySelector('[data-act="del"]').onclick = function () { openDelete('sub', s.name); };
-      box.appendChild(row);
+    var q = currentFilter();
+    var subs = state.subs || [];
+    var links = state.links || [];
+    var shown = 0;
+    subs.forEach(function (s) {
+      var children = links.filter(function (l) { return l.sub === s.name; });
+      var subMatch = matchesFilter([s.name, s.url]);
+      var visible = children.filter(function (l) {
+        if (!q || subMatch) return true;
+        var info = linkDisplay(l);
+        return matchesFilter([info.title, info.server, l.name, l.sub]);
+      });
+      if (q && !subMatch && visible.length === 0) return;
+      var toShow = (q && subMatch) ? children : visible;
+      var id = 'sub:' + s.name;
+      var open = !isGroupCollapsed(id) || (!!q && toShow.length > 0);
+      var activeLink = children.filter(function (l) {
+        return l.name === (state.sb && state.sb.link);
+      })[0];
+      var host = String(s.url || '').replace(/^https?:\/\//i, '').split('/')[0];
+      var countText = q && subMatch === false
+        ? toShow.length + ' of ' + children.length
+        : children.length;
+      var meta = countText + (children.length === 1 ? ' link' : ' links')
+        + (host ? ' · ' + host : '');
+      var group = buildGroupRow(id, s.name, meta, open, activeLink ? 'In use' : '',
+        function (actions) {
+          actions.appendChild(makeIconAction('Refresh ' + s.name, 'refresh',
+            function () { refreshSubscription(s.name); }, working));
+          actions.appendChild(makeKebabButton(s.name, function () {
+            return subscriptionMenuItems(s);
+          }));
+        });
+      bindRowActions(group.firstChild, s.name, function () {
+        return subscriptionMenuItems(s);
+      });
+      if (open) {
+        var kids = document.createElement('div');
+        kids.className = 'group-children';
+        if (toShow.length === 0) {
+          var none = document.createElement('p');
+          none.className = 'group-empty';
+          none.textContent = q ? 'No links match this filter.' : 'This subscription has no links yet.';
+          kids.appendChild(none);
+        } else {
+          toShow.forEach(function (l) { kids.appendChild(buildLinkRow(l)); });
+        }
+        group.appendChild(kids);
+      }
+      box.appendChild(group);
+      shown += 1;
     });
+    empty.textContent = q ? 'No subscriptions match this filter.' : 'No subscriptions yet.';
+    empty.classList.toggle('hidden', shown > 0);
+  }
+
+  function renderLocalGroup() {
+    var box = document.getElementById('localGroup');
+    box.innerHTML = '';
+    var q = currentFilter();
+    var subs = state.subs || [];
+    var localLinks = (state.links || []).filter(function (l) {
+      if (!l.sub) return true;
+      return !subs.some(function (s) { return s.name === l.sub; });
+    });
+    var visible = localLinks.filter(function (l) {
+      if (!q) return true;
+      var info = linkDisplay(l);
+      return matchesFilter([info.title, info.server, l.name, l.sub]);
+    });
+    var nameMatch = !q || matchesFilter(['local vpns', 'local', 'links']);
+    if (q && !nameMatch && visible.length === 0) return;
+    var toShow = (q && nameMatch) ? localLinks : visible;
+    var open = !isGroupCollapsed('local') || (!!q && (toShow.length > 0 || nameMatch));
+    var active = localLinks.filter(function (l) {
+      return l.name === (state.sb && state.sb.link);
+    })[0];
+    var countText = q && !nameMatch
+      ? toShow.length + ' of ' + localLinks.length
+      : localLinks.length;
+    var meta = countText + (localLinks.length === 1 ? ' link' : ' links');
+    var group = buildGroupRow('local', 'Local VPNs', meta, open, active ? 'In use' : '', null);
+    if (open) {
+      var kids = document.createElement('div');
+      kids.className = 'group-children';
+      if (toShow.length === 0) {
+        var none = document.createElement('p');
+        none.className = 'group-empty';
+        none.textContent = q ? 'No local links match this filter.' : 'No local links yet.';
+        kids.appendChild(none);
+      } else {
+        toShow.forEach(function (l) { kids.appendChild(buildLinkRow(l)); });
+      }
+      group.appendChild(kids);
+    }
+    box.appendChild(group);
   }
 
   function openRename(name) {
@@ -958,8 +1949,58 @@
     }
   }
 
+  function isTypingTarget(el) {
+    if (!el) return false;
+    var tag = String(el.tagName || '').toLowerCase();
+    return tag === 'input' || tag === 'textarea' || !!el.isContentEditable;
+  }
+
+  document.getElementById('filterInput').addEventListener('input', function () {
+    closeContextMenu();
+    renderLists();
+  });
+
+  document.getElementById('filterClear').addEventListener('click', function () {
+    var input = document.getElementById('filterInput');
+    input.value = '';
+    renderLists();
+    input.focus();
+  });
+
+  document.addEventListener('pointerdown', function (event) {
+    var menu = document.getElementById('contextMenu');
+    if (menu && menu.classList.contains('open') && !menu.contains(event.target)) {
+      closeContextMenu();
+    }
+  }, true);
+  document.addEventListener('scroll', closeContextMenu, true);
+  if (window.addEventListener) window.addEventListener('resize', closeContextMenu);
+
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') { closeRename(); closeDelete(); closeAdd(); }
+    var menu = document.getElementById('contextMenu');
+    if (menu && menu.classList.contains('open')) {
+      if (e.key === 'Escape') { e.preventDefault(); closeContextMenu(); return; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); moveContextFocus(1); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); moveContextFocus(-1); return; }
+      if (e.key === 'Tab') { closeContextMenu(); }
+    }
+    if (e.key === 'Escape') {
+      var filter = document.getElementById('filterInput');
+      if (document.activeElement === filter) {
+        filter.value = '';
+        renderLists();
+        filter.blur();
+        return;
+      }
+      closeRename(); closeDelete(); closeAdd();
+    }
+    if (e.key === '/' && !isTypingTarget(document.activeElement)) {
+      var wrap = document.getElementById('filterWrap');
+      if (wrap && !wrap.classList.contains('hidden')) {
+        e.preventDefault();
+        document.getElementById('filterInput').focus();
+      }
+    }
   });
 
   function toggleSplit() {
@@ -1002,10 +2043,13 @@
 
   function setTab(which) {
     tab = which;
+    closeContextMenu();
     document.getElementById('tabConfigs').classList.toggle('active', which === 'configs');
     document.getElementById('tabLinks').classList.toggle('active', which === 'links');
     document.getElementById('configs').classList.toggle('hidden', which !== 'configs');
     document.getElementById('links').classList.toggle('hidden', which !== 'links');
+    updateFilterVisibility();
+    renderLists();
   }
 
   window.setTab = setTab;
@@ -1045,6 +2089,7 @@
   }
 
   function openAdd(mode) {
+    addOpen = true;
     addMode = mode === 'link' ? 'link' : (mode === 'sub' ? 'sub' : 'config');
     var isConfig = addMode === 'config';
     var isSub = addMode === 'sub';
@@ -1078,6 +2123,7 @@
   }
 
   function closeAdd() {
+    addOpen = false;
     document.getElementById('addBackdrop').classList.remove('open');
   }
 
@@ -1579,13 +2625,15 @@
   window.closeAdd = closeAdd;
   window.submitAdd = submitAdd;
   window.ZLTParse = { buildLink: buildLink, parseSubscription: parseSubscription };
+  window.ZLTFlags = { info: countryInfo, display: linkDisplay };
 
   if (!window.__ZLT_TEST__) {
     load(false);
     // One read at a time: a slow answer used to stack up requests and make a
     // healthy router look like a dead one.
     setInterval(function () {
-      if (!working && !loading && !renamingName && !pendingDelete) load(false);
+      if (!working && !loading && !renamingName && !pendingDelete
+          && !addOpen && !isContextMenuOpen()) load(false);
     }, 20000);
   }
 })();

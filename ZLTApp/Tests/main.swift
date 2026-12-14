@@ -72,5 +72,14 @@ check(fromPlain.count == 2 && fromPlain.contains(shadowrocket),
 let empty = SingBox.subscriptionCandidates(from: "not a subscription")
 check(empty.isEmpty, "junk subscription yields no links")
 
+let usInfo = CountryFlag.info(title: shadowrocket, host: "node-us1.example.com")
+check(usInfo.flag == "🇺🇸", "country flag from label/server is US")
+let deInfo = CountryFlag.info(title: "Node 1", host: "node.de.example.com")
+check(deInfo.flag == "🇩🇪", "country flag from hostname token is DE")
+let faInfo = CountryFlag.info(title: "آلمان", host: "example.com")
+check(faInfo.flag == "🇩🇪", "Persian country name gives DE flag")
+let unknownFlag = CountryFlag.info(title: "AmneziaVPN", host: "45.155.125.63:443")
+check(unknownFlag.flag.isEmpty, "unknown country gets the neutral badge")
+
 print("Swift parser tests: \(passes) passed, \(failures) failed")
 if failures > 0 { exit(1) }

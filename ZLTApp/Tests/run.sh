@@ -6,7 +6,8 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
 mkdir -p ZLTApp/.build
 BIN=ZLTApp/.build/zlt-singbox-tests
-swiftc -O ZLTApp/Sources/SingBox.swift ZLTApp/Tests/main.swift -o "$BIN"
+swiftc -O ZLTApp/Sources/SingBox.swift ZLTApp/Sources/CountryFlag.swift \
+    ZLTApp/Tests/main.swift -o "$BIN"
 "$BIN"
 osascript -l JavaScript ZLTApp/Tests/web_parser_test.js \
     "$ROOT/ZLTApp/Resources/router/web/index.html"
