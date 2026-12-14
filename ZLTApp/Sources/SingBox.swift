@@ -97,17 +97,56 @@ enum SingBox {
         text.removingPercentEncoding ?? text
     }
 
+    /// Shadowrocket (and some other clients) export VLESS links with the whole
+    /// authority base64-encoded: `vless://<base64(auto:uuid@host:port)>?...`.
+    /// Its query uses the older names too (`tls=1`, `peer`, `xtls=2`). Turn that
+    /// into the standard `uuid@host:port?...` form before parsing the fields.
+    private static func expandedVlessBody(_ body: String) -> String {
+        let end = body.firstIndex(where: { $0 == "?" || $0 == "#" }) ?? body.endIndex
+        let authority = String(body[..<end])
+        let suffix = String(body[end...])
+        guard !authority.contains("@") else { return body }
+        guard let decoded = base64String(authority),
+              decoded.contains("@") else { return body }
+        var expanded = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let at = expanded.lastIndex(of: "@") {
+            let userinfo = String(expanded[..<at])
+            if let colon = userinfo.firstIndex(of: ":") {
+                let uuid = String(userinfo[userinfo.index(after: colon)...])
+                if !uuid.isEmpty {
+                    expanded = uuid + String(expanded[at...])
+                }
+            }
+        }
+        guard split(expanded) != nil else { return body }
+        return expanded + suffix
+    }
+
     private static func parseVless(_ body: String, raw: String) -> ShareLink? {
-        guard var parts = split(body) else { return nil }
-        let uuid = percentDecode(parts.userinfo)
+        guard var parts = split(expandedVlessBody(body)) else { return nil }
+        var uuid = percentDecode(parts.userinfo)
+        // Some exporters only encode userinfo as base64("auto:uuid").
+        if let colon = uuid.firstIndex(of: ":") {
+            let candidate = String(uuid[uuid.index(after: colon)...])
+            if !candidate.isEmpty { uuid = candidate }
+        }
+        uuid = uuid.lowercased()
         guard !uuid.isEmpty else { return nil }
         let q = parts.query
+        if parts.fragment.isEmpty, let remarks = q["remarks"], !remarks.isEmpty {
+            parts.fragment = remarks
+        }
 
         var outbound: [String: Any] = [
             "type": "vless", "tag": "proxy",
             "server": parts.host, "server_port": parts.port, "uuid": uuid
         ]
-        if let flow = q["flow"], !flow.isEmpty { outbound["flow"] = flow }
+        if let flow = q["flow"], !flow.isEmpty {
+            outbound["flow"] = flow
+        } else if q["xtls"] == "2" {
+            // Shadowrocket encodes VLESS Vision as xtls=2.
+            outbound["flow"] = "xtls-rprx-vision"
+        }
         if let tls = tlsDict(security: q["security"], q: q, host: parts.host) {
             outbound["tls"] = tls
         }
@@ -275,14 +314,25 @@ enum SingBox {
 
     private static func tlsDict(security: String?, q: [String: String],
                                 host: String) -> [String: Any]? {
-        let mode = (security ?? q["security"] ?? "").lowercased()
+        var mode = (security ?? q["security"] ?? "").lowercased()
+        if mode.isEmpty {
+            // Shadowrocket Reality links omit security=reality; pbk/sid are the
+            // signal. A plain TLS link uses tls=1 instead.
+            if q["pbk"]?.isEmpty == false {
+                mode = "reality"
+            } else if q["tls"] == "1" || q["tls"]?.lowercased() == "true" {
+                mode = "tls"
+            }
+        }
         let sni = q["sni"].flatMap { $0.isEmpty ? nil : $0 }
             ?? q["peer"].flatMap { $0.isEmpty ? nil : $0 }
             ?? (q["host"]?.isEmpty == false ? q["host"] : host)
+        let fingerprint = (q["fp"].flatMap { $0.isEmpty ? nil : $0 }
+            ?? q["fingerprint"].flatMap { $0.isEmpty ? nil : $0 })
         switch mode {
         case "tls", "xtls":
             var tls: [String: Any] = ["enabled": true, "server_name": sni]
-            if let fp = q["fp"], !fp.isEmpty {
+            if let fp = fingerprint {
                 tls["utls"] = ["enabled": true, "fingerprint": fp]
             }
             if q["allowinsecure"] == "1" || q["insecure"] == "1" { tls["insecure"] = true }
@@ -295,7 +345,7 @@ enum SingBox {
                 "enabled": true,
                 "server_name": sni,
                 "utls": ["enabled": true,
-                         "fingerprint": q["fp"].flatMap { $0.isEmpty ? nil : $0 } ?? "chrome"],
+                         "fingerprint": fingerprint ?? "chrome"],
                 "reality": ["enabled": true,
                             "public_key": q["pbk"] ?? "",
                             "short_id": q["sid"] ?? ""]
@@ -305,6 +355,26 @@ enum SingBox {
         default:
             return nil
         }
+    }
+
+    // MARK: - Subscriptions
+
+    /// A subscription is either a plain newline list of share links or the
+    /// v2rayN-style base64 of that list. Return the link strings in either case.
+    static func subscriptionCandidates(from text: String) -> [String] {
+        var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !body.contains("://") {
+            let compact = body.components(separatedBy: .whitespacesAndNewlines).joined()
+            if let decoded = base64String(compact) { body = decoded }
+        }
+        var seen = Set<String>()
+        var links: [String] = []
+        for token in body.components(separatedBy: .whitespacesAndNewlines) {
+            let line = token.trimmingCharacters(in: .whitespaces)
+            guard line.contains("://"), seen.insert(line).inserted else { continue }
+            links.append(line)
+        }
+        return links
     }
 
     private static func transportDict(q: [String: String]) -> [String: Any]? {

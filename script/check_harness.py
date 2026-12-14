@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Cheap drift checks for ZLT X28: versions, required UI wiring, shell syntax."""
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def read(rel: str) -> str:
+    return (ROOT / rel).read_text(encoding="utf-8")
+
+
+errors: list[str] = []
+
+
+def check(condition: bool, message: str) -> None:
+    if not condition:
+        errors.append(message)
+
+
+build = read("ZLTApp/build.sh")
+version = re.search(r"CFBundleShortVersionString</key>\s*<string>([^<]+)", build)
+build_no = re.search(r"CFBundleVersion</key>\s*<string>([^<]+)", build)
+notes = read("RELEASE_NOTES.md")
+top_note = re.search(r"^## ZLT X28 (\S+)", notes, re.M)
+check(version is not None, "build.sh has a CFBundleShortVersionString")
+check(build_no is not None, "build.sh has a CFBundleVersion")
+check(top_note is not None, "RELEASE_NOTES.md has a version heading")
+if version and top_note:
+    check(version.group(1) == top_note.group(1),
+          f"release notes version {top_note.group(1)} != build.sh {version.group(1)}")
+check("1.8.0" in read("README.md"), "README download version matches 1.8.0")
+
+cgi = read("ZLTApp/Resources/router/web/zlt.cgi")
+model = read("ZLTApp/Sources/Model.swift")
+page = read("ZLTApp/Resources/router/web/index.html")
+app = read("ZLTApp/Sources/App.swift")
+singbox = read("ZLTApp/Sources/SingBox.swift")
+
+web_version = re.search(r"^WEB_VERSION=(\d+)", cgi, re.M)
+req_version = re.search(r"requiredWebVersion = (\d+)", model)
+check(web_version is not None and web_version.group(1) == "4",
+      "router page web version is 4")
+check(req_version is not None and req_version.group(1) == "4",
+      "Mac app expects web version 4")
+if web_version and req_version:
+    check(web_version.group(1) == req_version.group(1),
+          "router and app agree on the web version")
+
+for needle, where, name in [
+    ("sub_add", cgi, "router saves subscriptions"),
+    ("sub_fetch", cgi, "router fetches subscriptions"),
+    ("sub_delete", cgi, "router deletes subscriptions"),
+    ("#ZLT-TEST#", cgi, "router accepts the test-config envelope"),
+    ("Add a subscription", page, "phone page can add subscriptions"),
+    ("refreshSubscription", page, "phone page can refresh subscriptions"),
+    ("ZLTParse", page, "phone page exposes its parser for regression tests"),
+    ("expandedVlessBody", singbox, "Mac parser decodes Shadowrocket authorities"),
+    ("fingerprint", singbox, "Mac parser accepts fingerprint="),
+    ("xtls-rprx-vision", singbox, "Mac parser maps Vision flow"),
+    ("addSubscription", model, "Mac model can add subscriptions"),
+    ("refreshSubscription", model, "Mac model can refresh subscriptions"),
+    ("removeSubscription", model, "Mac model can delete subscriptions"),
+    ('"paste:"', app, "Edit > Paste menu exists"),
+    ('"copy:"', app, "Edit > Copy menu exists"),
+    ('"selectAll:"', app, "Edit > Select All menu exists"),
+]:
+    check(needle in where, name)
+
+for rel in ["ZLTApp/Tests/run.sh", "ZLTApp/Tests/main.swift",
+            "ZLTApp/Tests/web_parser_test.js"]:
+    check((ROOT / rel).is_file(), f"regression test exists: {rel}")
+
+for shell_file in ["ZLTApp/Resources/router/web/zlt.cgi", "awg/vpn"]:
+    shells = ["sh"]
+    if subprocess.run(["sh", "-c", "command -v dash"],
+                      capture_output=True).returncode == 0:
+        shells.append("dash")
+    for shell in shells:
+        proc = subprocess.run([shell, "-n", str(ROOT / shell_file)],
+                              capture_output=True, text=True)
+        check(proc.returncode == 0, f"{shell} -n {shell_file}: {proc.stderr.strip()}")
+
+if errors:
+    print("Harness drift check FAILED:")
+    for error in errors:
+        print(" - " + error)
+    sys.exit(1)
+
+print("Harness drift check passed: versions, web API, menu, parser, tests, shell syntax.")

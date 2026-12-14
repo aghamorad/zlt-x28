@@ -107,9 +107,16 @@ struct LinkEntry: Identifiable, Equatable {
     let server: String
     var title: String
     var raw: String
+    var sub: String = ""
     var status: LinkStatus = .untested
     var id: String { name }
     var label: String { title.isEmpty ? server : title }
+}
+
+struct SubscriptionEntry: Identifiable, Equatable {
+    let name: String
+    let url: String
+    var id: String { name }
 }
 
 enum LinkStatus: Equatable {
@@ -453,14 +460,15 @@ final class AppModel: ObservableObject {
     }
     @Published var sb = SBTunnelStatus()
     @Published var links: [LinkEntry] = []
+    @Published var subscriptions: [SubscriptionEntry] = []
     @Published var testingAllLinks = false
     @Published var busy: String?
     @Published var notice: String?
 
     /// The phone page the router serves at /zlt/. nil = not asked yet.
     @Published var webAppReady: Bool?
-    /// The version of the page/API installed on the router. 3 is the build that
-    /// can add a VPN; anything lower is replaced on sight.
+    /// The version of the page/API installed on the router. 4 adds subscription
+    /// links; anything lower is replaced on sight.
     @Published var webVersion: Int = 0
     /// True when the router answered, the engine is installed, but a full status
     /// read did not come back. Screens say "busy", never "not installed".
@@ -918,7 +926,9 @@ final class AppModel: ObservableObject {
         let sbText = sections.count > 4 ? sections[3] : ""
         let sbListText = sections.count > 5 ? sections[4] : ""
         let linkText = sections.count > 5 ? sections[5] : ""
-        let webText = sections.count > 6 ? sections[6] : ""
+        let markText = sections.count > 7 ? sections[6] : ""
+        let subText = sections.count > 8 ? sections[7] : ""
+        let webText = sections.count > 8 ? sections[8] : ""
 
         // A half-finished read must never repaint a good state. An empty answer
         // here used to mean "tunnel off" on a router that was simply busy.
@@ -932,7 +942,8 @@ final class AppModel: ObservableObject {
         var parsedSB = Self.parseSB(sbText, listing: sbListText)
         if parsedSB.isOn && parsedSB.exitIP == "—" { parsedSB.exitIP = sb.exitIP }
         sb = parsedSB
-        mergeLinks(Self.parseLinks(linkText), installed: sb.installed)
+        mergeLinks(Self.parseLinks(linkText, marks: markText), installed: sb.installed)
+        subscriptions = Self.parseSubscriptions(subText)
         webAppReady = webText.contains("WEB_OK")
         if let liveVersion = await RouterHTTP.fetchWebVersion(timeout: 5) {
             webVersion = liveVersion
@@ -967,8 +978,17 @@ final class AppModel: ObservableObject {
         nextSB.routed = payload.sb.on == 1
         nextSB.active = payload.sb.link.isEmpty ? "-" : payload.sb.link
         sb = nextSB
-        links = payload.links.map {
-            LinkEntry(name: $0.name, kind: "link", server: $0.name, title: $0.name, raw: "")
+        links = payload.links.map { item in
+            let raw = item.link ?? ""
+            if let link = SingBox.parse(raw) {
+                return LinkEntry(name: item.name, kind: link.kind, server: link.server,
+                                 title: link.title, raw: link.raw, sub: item.sub ?? "")
+            }
+            return LinkEntry(name: item.name, kind: "link", server: item.name,
+                             title: item.name, raw: raw, sub: item.sub ?? "")
+        }
+        subscriptions = (payload.subs ?? []).map {
+            SubscriptionEntry(name: $0.name, url: $0.url)
         }
     }
 
@@ -985,6 +1005,12 @@ final class AppModel: ObservableObject {
             + "/usr/bin/vpn sb list 2>/dev/null; echo '@@'; "
             + "for f in /data/zltx28/singbox/links/*.link; do [ -f \"$f\" ] || continue; "
             + "n=${f##*/}; n=${n%.link}; echo \"LINK:$n\"; cat \"$f\"; echo; done; "
+            + "echo '@@'; "
+            + "for f in /data/zltx28/singbox/links/*.sub; do [ -f \"$f\" ] || continue; "
+            + "n=${f##*/}; n=${n%.sub}; echo \"MARK:$n:$(cat \"$f\")\"; done; "
+            + "echo '@@'; "
+            + "for f in /data/zltx28/singbox/subs/*.url; do [ -f \"$f\" ] || continue; "
+            + "n=${f##*/}; n=${n%.url}; echo \"SUB:$n\"; cat \"$f\"; echo; done; "
             + "echo '@@'; [ -x /tzwww/cgi-bin/zlt ] && [ -f /tzwww/zlt.html ] "
             + "&& grep -q 'add_config' /tzwww/cgi-bin/zlt 2>/dev/null "
             + "&& grep -q 'Add a VPN config' /tzwww/zlt.html 2>/dev/null "
@@ -1050,8 +1076,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The page version this build installs and expects. 3 = can add a VPN.
-    static let requiredWebVersion = 3
+    /// The page version this build installs and expects. 4 = subscriptions.
+    static let requiredWebVersion = 4
 
     static func installWebAppFiles() async -> Bool {
         let root = AppResources.routerDirectory
@@ -1099,7 +1125,17 @@ final class AppModel: ObservableObject {
 
     /// Each `.link` file holds the original share link, one line, so the app
     /// can show it and re-generate configs later without asking again.
-    private static func parseLinks(_ text: String) -> [LinkEntry] {
+    private static func parseLinks(_ text: String, marks: String = "") -> [LinkEntry] {
+        var subOf: [String: String] = [:]
+        for raw in marks.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            guard line.hasPrefix("MARK:") else { continue }
+            let rest = line.dropFirst(5)
+            guard let colon = rest.firstIndex(of: ":") else { continue }
+            let name = String(rest[..<colon])
+            let sub = String(rest[rest.index(after: colon)...])
+            if !name.isEmpty { subOf[name] = sub }
+        }
         var entries: [LinkEntry] = []
         var pending: String?
         for raw in text.components(separatedBy: .newlines) {
@@ -1112,12 +1148,28 @@ final class AppModel: ObservableObject {
             pending = nil
             guard let link = SingBox.parse(line) else {
                 entries.append(LinkEntry(name: name, kind: "Unknown", server: "",
-                                         title: name, raw: line))
+                                         title: name, raw: line, sub: subOf[name] ?? ""))
                 continue
             }
             entries.append(LinkEntry(name: name, kind: link.kind,
                                      server: link.server, title: link.title,
-                                     raw: link.raw))
+                                     raw: link.raw, sub: subOf[name] ?? ""))
+        }
+        return entries
+    }
+
+    private static func parseSubscriptions(_ text: String) -> [SubscriptionEntry] {
+        var entries: [SubscriptionEntry] = []
+        var pending: String?
+        for raw in text.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("SUB:") {
+                pending = String(line.dropFirst(4))
+                continue
+            }
+            guard let name = pending, !line.isEmpty else { continue }
+            pending = nil
+            entries.append(SubscriptionEntry(name: name, url: line))
         }
         return entries
     }
@@ -1614,6 +1666,264 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: - Subscriptions
+
+    private static func cleanSubscriptionName(_ raw: String) -> String {
+        let lower = raw.lowercased()
+        let mapped = lower.replacingOccurrences(of: "[^a-z0-9_-]+", with: "-",
+                                                options: .regularExpression)
+        let trimmed = mapped.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        return String(trimmed.prefix(40))
+    }
+
+    private static func subscriptionNodeName(sub: String, link: ShareLink,
+                                             taken: inout Set<String>) -> String {
+        var base = cleanSubscriptionName("\(sub)-\(link.fileBase)")
+        if base.isEmpty { base = "node" }
+        if base.count > 36 {
+            base = String(base.prefix(36))
+                .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        }
+        if base.isEmpty { base = "node" }
+        var name = base
+        var counter = 2
+        while taken.contains(name) {
+            let suffix = "-\(counter)"
+            let room = max(1, 40 - suffix.count)
+            let stem = String(base.prefix(room))
+                .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+            name = (stem.isEmpty ? "node" : stem) + suffix
+            counter += 1
+        }
+        return name
+    }
+
+    private static func linkPayload(_ link: ShareLink) -> (tun: String, test: String)? {
+        guard let tun = SingBox.tunConfig(outbound: link.outbound),
+              let test = SingBox.testConfig(outbound: link.outbound),
+              let tunText = String(data: tun, encoding: .utf8),
+              let testText = String(data: test, encoding: .utf8) else { return nil }
+        return (tunText, testText)
+    }
+
+    /// Downloads a subscription on this Mac first (it may be on a different
+    /// connection), then through the router if the Mac cannot reach it.
+    private func fetchSubscriptionText(_ urlString: String) async -> (String?, String?) {
+        guard let url = URL(string: urlString),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return (nil, "A subscription address must start with http:// or https://.")
+        }
+        var directError = "no answer"
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 20
+        config.timeoutIntervalForResource = 30
+        config.waitsForConnectivity = false
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.connectionProxyDictionary = [:]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        do {
+            let (data, response) = try await session.data(from: url)
+            if let http = response as? HTTPURLResponse,
+               !(200...299).contains(http.statusCode) {
+                directError = "the provider answered HTTP \(http.statusCode)"
+            } else if let text = String(data: data, encoding: .utf8) {
+                return (text, nil)
+            } else {
+                directError = "the answer was not readable text"
+            }
+        } catch {
+            directError = error.localizedDescription
+        }
+        let viaRouter = await RouterHTTP.fetchURL(urlString)
+        if viaRouter.ok, let body = viaRouter.body, !body.isEmpty {
+            return (body, nil)
+        }
+        let routerError = viaRouter.say ?? "no answer"
+        return (nil, "Could not download the subscription. This Mac: \(directError). "
+                   + "Router: \(routerError)")
+    }
+
+    private static func parsedSubscription(_ text: String) -> [ShareLink] {
+        var seen = Set<String>()
+        var parsed: [ShareLink] = []
+        for raw in SingBox.subscriptionCandidates(from: text) {
+            guard let link = SingBox.parse(raw), seen.insert(link.raw).inserted else { continue }
+            parsed.append(link)
+        }
+        return parsed
+    }
+
+    /// Adds a subscription URL and every link it currently contains. The URL is
+    /// stored on the router so both this app and the phone page can refresh it.
+    func addSubscription(url urlString: String, name requested: String?) async {
+        if routerMissing() { return }
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            notice = "A subscription address must start with http:// or https://."
+            return
+        }
+        if let existing = subscriptions.first(where: { $0.url == trimmed }) {
+            notice = "That subscription is already saved as “\(existing.name)”. "
+                   + "Press Refresh to update it."
+            return
+        }
+        busy = "Downloading the subscription…"
+        notice = nil
+        let (text, error) = await fetchSubscriptionText(trimmed)
+        guard let text else {
+            busy = nil
+            notice = error ?? "Could not download the subscription."
+            return
+        }
+        let parsed = Self.parsedSubscription(text)
+        guard !parsed.isEmpty else {
+            busy = nil
+            notice = "That subscription returned no links this app can read. "
+                   + "It may be a Clash or YAML subscription instead of a link list."
+            return
+        }
+
+        var base = Self.cleanSubscriptionName(requested ?? "")
+        if base.isEmpty { base = Self.cleanSubscriptionName(url.host ?? "") }
+        if base.isEmpty { base = "subscription" }
+        let existingNames = Set(subscriptions.map(\.name))
+        var wanted = base
+        var counter = 2
+        while existingNames.contains(wanted) {
+            wanted = "\(base)-\(counter)"
+            counter += 1
+        }
+        let saved = await RouterHTTP.action("sub_add",
+                                            params: [("name", base), ("url", trimmed)],
+                                            timeout: 20)
+        guard saved.ok else {
+            busy = nil
+            notice = saved.say
+            return
+        }
+        let actual = saved.name ?? base
+
+        var taken = Set(links.map(\.name))
+        var knownRaw = Set(links.map(\.raw))
+        var added = 0, existing = 0, failed = 0
+        for link in parsed {
+            if knownRaw.contains(link.raw) {
+                existing += 1
+                continue
+            }
+            knownRaw.insert(link.raw)
+            guard let payload = Self.linkPayload(link) else { failed += 1; continue }
+            let node = Self.subscriptionNodeName(sub: actual, link: link, taken: &taken)
+            taken.insert(node)
+            let reply = await RouterHTTP.addLink(name: node, json: payload.tun,
+                                                 test: payload.test, link: link.raw,
+                                                 sub: actual)
+            if reply.ok {
+                if let used = reply.name { taken.insert(used) }
+                if reply.say.lowercased().contains("already") { existing += 1 }
+                else { added += 1 }
+            } else {
+                failed += 1
+            }
+        }
+        busy = nil
+        await refresh()
+        if added == 0 && existing == 0 && failed > 0 {
+            notice = "Subscription \(actual) was saved, but none of its links could be added. "
+                   + "The router rejected them — open Links and try a single link to see why."
+        } else {
+            notice = "Subscription \(actual) added: \(added) new link"
+                   + (added == 1 ? "" : "s")
+                   + (existing > 0 ? ", \(existing) already there" : "")
+                   + (failed > 0 ? ", \(failed) could not be added" : "") + "."
+        }
+    }
+
+    /// Re-downloads a subscription, adds new links, and removes the ones the
+    /// provider dropped. If the download or the list is empty, nothing is removed.
+    func refreshSubscription(_ name: String) async {
+        if routerMissing() { return }
+        guard let sub = subscriptions.first(where: { $0.name == name }) else {
+            notice = "No subscription named \(name)."
+            return
+        }
+        busy = "Refreshing \(name)…"
+        notice = nil
+        let (text, error) = await fetchSubscriptionText(sub.url)
+        guard let text else {
+            busy = nil
+            notice = error ?? "Could not download the subscription."
+            return
+        }
+        let parsed = Self.parsedSubscription(text)
+        guard !parsed.isEmpty else {
+            busy = nil
+            notice = "The subscription for \(name) returned no links this app can read. "
+                   + "Nothing was removed."
+            return
+        }
+        let newRaw = Set(parsed.map(\.raw))
+        let owned = links.filter { $0.sub == name }
+        var ownedByRaw: [String: String] = [:]
+        for entry in owned where !entry.raw.isEmpty {
+            ownedByRaw[entry.raw] = entry.name
+        }
+        var allRaw = Set(links.map(\.raw))
+        let stale = owned.filter { !newRaw.contains($0.raw) }
+
+        var taken = Set(links.map(\.name))
+        var added = 0, removed = 0, failed = 0
+        for old in stale {
+            let reply = await RouterHTTP.action("sb_delete",
+                                                params: [("name", old.name)],
+                                                timeout: 45)
+            if reply.ok {
+                removed += 1
+                taken.remove(old.name)
+                Self.forget(old.name)
+            } else {
+                failed += 1
+            }
+        }
+        for link in parsed {
+            if ownedByRaw[link.raw] != nil || allRaw.contains(link.raw) { continue }
+            allRaw.insert(link.raw)
+            guard let payload = Self.linkPayload(link) else { failed += 1; continue }
+            let node = Self.subscriptionNodeName(sub: name, link: link, taken: &taken)
+            taken.insert(node)
+            let reply = await RouterHTTP.addLink(name: node, json: payload.tun,
+                                                 test: payload.test, link: link.raw,
+                                                 sub: name)
+            if reply.ok {
+                if let used = reply.name { taken.insert(used) }
+                added += 1
+            } else {
+                failed += 1
+            }
+        }
+        busy = nil
+        await refresh()
+        notice = "\(name) refreshed: \(added) new, \(removed) removed"
+               + (failed > 0 ? ", \(failed) failed" : "") + "."
+    }
+
+    /// Deletes the subscription and every link it added. The router stops the
+    /// tunnel first if one of those links is the active one.
+    func removeSubscription(_ name: String) async {
+        if routerMissing() { return }
+        busy = "Deleting \(name)…"
+        notice = nil
+        let reply = await RouterHTTP.action("sub_delete",
+                                            params: [("name", name)], timeout: 60)
+        busy = nil
+        notice = reply.say
+        await refresh()
+    }
+
     func testLink(_ name: String) async {
         setLinkStatus(.testing, for: name)
         let result = await RouterSSH.run("/usr/bin/vpn sb test '\(name)'", timeout: 90)
@@ -1726,7 +2036,8 @@ final class AppModel: ObservableObject {
         }
         script += "rm -f '/data/zltx28/singbox/links/\(name).json' "
         script += "'/data/zltx28/singbox/links/\(name).test.json' "
-        script += "'/data/zltx28/singbox/links/\(name).link'; "
+        script += "'/data/zltx28/singbox/links/\(name).link' "
+        script += "'/data/zltx28/singbox/links/\(name).sub'; "
         script += "rm -rf /data/zltx28/singbox/trash/'\(name)'-*; "
         script += "[ -e '/data/zltx28/singbox/links/\(name).json' ] "
         script += "&& echo STILL_THERE || echo GONE"
@@ -1745,19 +2056,26 @@ final class AppModel: ObservableObject {
         await refresh()
     }
 
-    /// Accepts anything a user can paste: one or more share links, one or more
-    /// Amnezia `vpn://` server links, or a mixture of the two.
+    /// Accepts anything a user can paste: share links, Amnezia `vpn://` server
+    /// links, subscription addresses, or a mixture.
     func importPasted(_ text: String) async {
         let lines = text.components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
         var shareLinks: [String] = []
+        var subscriptionURLs: [String] = []
         for line in lines {
-            if line.lowercased().hasPrefix("vpn://") {
+            let lowered = line.lowercased()
+            if lowered.hasPrefix("vpn://") {
                 await importAmneziaLink(line)
+            } else if lowered.hasPrefix("http://") || lowered.hasPrefix("https://") {
+                subscriptionURLs.append(line)
             } else {
                 shareLinks.append(line)
             }
+        }
+        for url in subscriptionURLs {
+            await addSubscription(url: url, name: nil)
         }
         if !shareLinks.isEmpty {
             await importLinks(shareLinks.joined(separator: "\n"))

@@ -15,7 +15,7 @@ to do before it does it.
 | Device | Download | What it does |
 | --- | --- | --- |
 | **Android Phone** | **[Download ZLT-X28.apk (21 KB)](https://raw.githubusercontent.com/aghamorad/zlt-x28/main/AndroidApp/ZLT-X28.apk)** | Connect your Android phone to the ZLT X28 Wi-Fi (`192.168.70.1`) and tap **Fix My ZLT X28 Now** to fix the broken empty Auto-APN defect (`mcinet`), turn on Auto-Dial, clear stuck band locks, and read live signal/WAN IP. |
-| **Mac (Apple Silicon & Intel)** | **[Download ZLT-X28-v1.3.1-universal.zip](../../releases/latest)** | Full macOS app: one-switch router-wide VPN (AmneziaWG & sing-box share links), band speed benchmarking, and connection health diagnostics. |
+| **Mac (Apple Silicon & Intel)** | **[Download ZLT-X28-v1.8.0-universal.zip](../../releases/latest)** | Full macOS app: one-switch router-wide VPN (AmneziaWG & sing-box share links and subscriptions), band speed benchmarking, and connection health diagnostics. |
 
 ---
 
@@ -25,7 +25,7 @@ to do before it does it.
 | --- | --- |
 | **Home** | One switch for the VPN, and one sentence saying what every device on the Wi-Fi is doing right now. |
 | **Phone page** | The router serves the same VPN controls at `http://192.168.70.1/zlt.html` — any phone or TV browser on the Wi-Fi, nothing to install. It can add a config too: paste the `.conf`, or paste a share link under **Links**. **Open web app** on Home opens it. |
-| **VPN** | Two ways to get out of the country: **Configs** (AmneziaWG/WireGuard files) and **Links** (paste `vless://`, `vmess://`, `trojan://`, `ss://`, `hysteria2://`, `socks://`). Paste, test, pick, switch on, remove. |
+| **VPN** | Two ways to get out of the country: **Configs** (AmneziaWG/WireGuard files) and **Links** (paste `vless://`, `vmess://`, `trojan://`, `ss://`, `hysteria2://`, `socks://`, or a subscription URL). Paste, test, pick, switch on, remove; refresh subscriptions when your provider changes the list. Shadowrocket base64 VLESS links are understood. |
 | **Radio & bands** | Scans the cells the router can actually hear, then measures band-by-band whether pinning a band is faster. Keeps the winner; puts everything back if it is not. |
 | **Router setup** | The one-time job: log in, install the engine, done. Safe to run again. |
 | **SIM & carrier** | Reads the SIM and offers **Optimize** — a measured band test using the known fast lanes for IranCell and MCI. |
@@ -49,7 +49,7 @@ and pick another. Nothing here needs a server or an account.
 
 ## Install
 
-1. Download `ZLT-X28-v1.3.1-universal.zip` from
+1. Download `ZLT-X28-v1.8.0-universal.zip` from
    [Releases](../../releases/latest) and unzip it.
 2. Drag **ZLT X28** into **Applications**.
 3. Open it. The first launch will be blocked because the app is signed ad-hoc, not

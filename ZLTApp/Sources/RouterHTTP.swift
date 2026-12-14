@@ -23,6 +23,12 @@ enum RouterHTTP {
         }
         struct LinkItem: Decodable {
             let name: String
+            let sub: String?
+            let link: String?
+        }
+        struct SubscriptionItem: Decodable {
+            let name: String
+            let url: String
         }
 
         let awg: AWG
@@ -33,6 +39,7 @@ enum RouterHTTP {
         let engine: Int?
         let configs: [ConfigItem]
         let links: [LinkItem]
+        let subs: [SubscriptionItem]?
     }
 
     struct ActionReply: Decodable {
@@ -142,10 +149,49 @@ enum RouterHTTP {
 
     /// Saves a share link that the caller already turned into a sing-box
     /// configuration. The router validates it with `sing-box check` before keeping it.
-    static func addLink(name: String, json: String, link: String,
+    /// The test config rides after a marker so the router can save both files.
+    static func addLink(name: String, json: String, test: String? = nil, link: String,
+                        sub: String? = nil,
                         timeout: TimeInterval = 40) async -> ActionReply {
-        await post(act: "add_link", params: [("name", name), ("link", link)],
-                   body: json, timeout: timeout)
+        var params = [("name", name), ("link", link)]
+        if let sub, !sub.isEmpty { params.append(("sub", sub)) }
+        let body: String
+        if let test, !test.isEmpty {
+            body = json + "\n#ZLT-TEST#\n" + test
+        } else {
+            body = json
+        }
+        return await post(act: "add_link", params: params, body: body, timeout: timeout)
+    }
+
+    /// Fetches a subscription URL on the router. Browsers cannot fetch arbitrary
+    /// hosts because of CORS, so the router's CGI acts as the fetcher.
+    struct FetchReply: Decodable {
+        let ok: Bool
+        let say: String?
+        let body: String?
+    }
+
+    static func fetchURL(_ urlString: String, timeout: TimeInterval = 30) async -> FetchReply {
+        guard let url = endpointURL(act: "sub_fetch", params: [("url", urlString)]) else {
+            return FetchReply(ok: false, say: "Invalid subscription address.", body: nil)
+        }
+        let session = makeSession(timeout: timeout)
+        defer { session.invalidateAndCancel() }
+        do {
+            let (data, response) = try await session.data(from: url)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                return FetchReply(ok: false, say: "The router answered with an error.", body: nil)
+            }
+            if let reply = try? JSONDecoder().decode(FetchReply.self, from: data) {
+                return reply
+            }
+            return FetchReply(ok: false, say: "The router returned an unreadable reply.", body: nil)
+        } catch {
+            return FetchReply(ok: false,
+                              say: "The router could not fetch it: \(error.localizedDescription)",
+                              body: nil)
+        }
     }
 
     private static func post(act: String, params: [(String, String)], body: String,

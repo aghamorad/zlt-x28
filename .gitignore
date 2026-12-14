@@ -17,6 +17,9 @@
 !/PRODUCT.md
 !/DESIGN.md
 !/AndroidApp/
+!/AGENTS.md
+!/script/
+!/docs/
 
 AndroidApp/.build/
 *.idsig

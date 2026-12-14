@@ -466,7 +466,7 @@ sb_remove() {
     fi
     # Delete outright, including any copy an older build moved to trash.
     rm -f "$SB_DIR/links/$name.json" "$SB_DIR/links/$name.test.json" \
-          "$SB_DIR/links/$name.link"
+          "$SB_DIR/links/$name.link" "$SB_DIR/links/$name.sub"
     rm -rf "$SB_DIR/trash/$name"-*
     [ -f "$SB_DIR/links/$name.json" ] && { say "FAILED: $name is still there"; return 1; }
     say "deleted $name"

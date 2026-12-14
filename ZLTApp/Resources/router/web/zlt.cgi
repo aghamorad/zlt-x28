@@ -23,8 +23,9 @@ QS="${QUERY_STRING:-}"
 CONF=/etc/amneziawg/awg0.conf
 SB_DIR=/data/zltx28/singbox
 SB_LINKS=$SB_DIR/links
+SB_SUBS=$SB_DIR/subs
 SB_BIN=/data/zltx28/bin/sing-box
-WEB_VERSION=3
+WEB_VERSION=4
 TMP=/tmp/zlt-web.$$
 
 trap 'rm -f "$TMP"* 2>/dev/null' EXIT
@@ -137,7 +138,22 @@ links_json() {
         [ -f "$f" ] || continue
         n=${f##*/}
         case "$n" in *.test.json) continue ;; esac
-        out="$out{\"name\":\"$(esc "${n%.json}")\"},"
+        n=${n%.json}
+        sub=$(cat "$SB_LINKS/$n.sub" 2>/dev/null)
+        raw=$(cat "$SB_LINKS/$n.link" 2>/dev/null)
+        out="$out{\"name\":\"$(esc "$n")\",\"sub\":\"$(esc "$sub")\",\"link\":\"$(esc "$raw")\"},"
+    done
+    printf '%s' "${out%,}"
+}
+
+subs_json() {
+    out=""
+    for f in "$SB_SUBS"/*.url; do
+        [ -f "$f" ] || continue
+        n=${f##*/}
+        n=${n%.url}
+        url=$(cat "$f" 2>/dev/null)
+        out="$out{\"name\":\"$(esc "$n")\",\"url\":\"$(esc "$url")\"},"
     done
     printf '%s' "${out%,}"
 }
@@ -157,7 +173,8 @@ status_json() {
     printf '"sb":{"on":%s,"link":"%s"},' "$sb" "$(esc "$sblink")"
     printf '"split":%s,"kill":%s,"web":%s,"engine":%s,' "$sp" "$kl" "$WEB_VERSION" \
         "$(engine_present && echo 1 || echo 0)"
-    printf '"configs":[%s],"links":[%s]}\n' "$(configs_json)" "$(links_json)"
+    printf '"configs":[%s],"links":[%s],"subs":[%s]}\n' \
+        "$(configs_json)" "$(links_json)" "$(subs_json)"
 }
 
 # The cheapest possible "is the engine here?" — no engine call at all, so it
@@ -166,9 +183,9 @@ status_json() {
 quick_json() {
     on=0; [ -S /var/run/amneziawg/awg0.sock ] && on=1
     header
-    printf '{"ok":true,"engine":%s,"tunnel":%s,"web":%s,"configs":[%s],"links":[%s]}\n' \
+    printf '{"ok":true,"engine":%s,"tunnel":%s,"web":%s,"configs":[%s],"links":[%s],"subs":[%s]}\n' \
         "$(engine_present && echo 1 || echo 0)" "$on" "$WEB_VERSION" \
-        "$(configs_json)" "$(links_json)"
+        "$(configs_json)" "$(links_json)" "$(subs_json)"
 }
 
 # ---------------------------------------------------------------- actions
@@ -211,8 +228,37 @@ add_config() {
 }
 
 add_link() {
-    body=$TMP.json
+    body=$TMP.body
     read_body "$body" || { fail "Nothing arrived. Paste the share link again."; return; }
+    tun=$TMP.json
+    test=$TMP.test.json
+    if grep -q '^#ZLT-TEST#$' "$body"; then
+        awk -v a="$tun" -v b="$test" '
+            /^#ZLT-TEST#$/ { part = 1; next }
+            part == 0 { print > a }
+            part == 1 { print > b }
+        ' "$body"
+    else
+        cp "$body" "$tun"
+        rm -f "$test"
+    fi
+    [ -s "$tun" ] || { fail "That is not a link configuration."; return; }
+
+    raw=$(urldecode "$(param link)")
+    sub=$(urldecode "$(param sub)")
+    # An identical share link is a no-op. Remember it if this is a new
+    # subscription that happens to contain a node already on the router.
+    if [ -n "$raw" ] && [ -d "$SB_LINKS" ]; then
+        for f in "$SB_LINKS"/*.link; do
+            [ -f "$f" ] || continue
+            [ "$(cat "$f" 2>/dev/null)" = "$raw" ] || continue
+            n=${f##*/}; n=${n%.link}
+            reply true "That link is already on the router as $n." \
+                "\"name\":\"$(esc "$n")\""
+            return
+        done
+    fi
+
     name=$(urldecode "$(param name)")
     name=$(clean_name "$name")
     [ -n "$name" ] || name=link
@@ -220,28 +266,117 @@ add_link() {
     while [ -e "$SB_LINKS/$name.json" ]; do name="$base-$n"; n=$((n + 1)); done
 
     if [ -x "$SB_BIN" ]; then
-        chk=$(timeout 15 "$SB_BIN" check -c "$body" 2>&1)
+        chk=$(timeout 15 "$SB_BIN" check -c "$tun" 2>&1)
         if [ $? -ne 0 ]; then
             fail "The link engine rejected that configuration: $(printf '%s' "$chk" | tail -n 2)"
             return
         fi
-    elif ! grep -q '"outbounds"' "$body"; then
+        if [ -s "$test" ]; then
+            chk=$(timeout 15 "$SB_BIN" check -c "$test" 2>&1)
+            if [ $? -ne 0 ]; then
+                fail "The link engine rejected the test configuration: $(printf '%s' "$chk" | tail -n 2)"
+                return
+            fi
+        fi
+    elif ! grep -q '"outbounds"' "$tun"; then
         fail "That is not a link configuration."
         return
     fi
 
     mkdir -p "$SB_LINKS"
-    if cp "$body" "$SB_LINKS/$name.json"; then
-        raw=$(urldecode "$(param link)")
+    if cp "$tun" "$SB_LINKS/$name.json"; then
+        [ -s "$test" ] && cp "$test" "$SB_LINKS/$name.test.json"
         case "$raw" in
             "://"*|*"://"*) printf '%s\n' "$raw" | cut -c1-4000 > "$SB_LINKS/$name.link" ;;
             *) echo "-" > "$SB_LINKS/$name.link" ;;
         esac
+        if [ -n "$sub" ] && valid_name "$sub" && [ -f "$SB_SUBS/$sub.url" ]; then
+            printf '%s\n' "$sub" > "$SB_LINKS/$name.sub"
+        fi
         reply true "Added $name. Press Use to switch to it." "\"name\":\"$(esc "$name")\""
     else
-        rm -f "$SB_LINKS/$name.json"
+        rm -f "$SB_LINKS/$name.json" "$SB_LINKS/$name.test.json" \
+              "$SB_LINKS/$name.link" "$SB_LINKS/$name.sub"
         fail "The router could not save the link."
     fi
+}
+
+add_sub() {
+    url=$(urldecode "$(param url)")
+    case "$url" in
+        http://*|https://*) ;;
+        *) fail "A subscription address must start with http:// or https://."; return ;;
+    esac
+    name=$(urldecode "$(param name)")
+    name=$(clean_name "$name")
+    if [ -z "$name" ]; then
+        name=$(clean_name "$(printf '%s' "$url" | sed 's#^https*://##; s#[:/?].*##')")
+    fi
+    [ -n "$name" ] || name=sub
+    mkdir -p "$SB_SUBS"
+    for f in "$SB_SUBS"/*.url; do
+        [ -f "$f" ] || continue
+        [ "$(cat "$f" 2>/dev/null)" = "$url" ] || continue
+        n=${f##*/}; n=${n%.url}
+        reply true "That subscription is already saved as $n." \
+            "\"name\":\"$(esc "$n")\""
+        return
+    done
+    base=$name; n=2
+    while [ -e "$SB_SUBS/$name.url" ]; do name="$base-$n"; n=$((n + 1)); done
+    if printf '%s\n' "$url" > "$SB_SUBS/$name.url"; then
+        reply true "Subscription $name saved." "\"name\":\"$(esc "$name")\""
+    else
+        rm -f "$SB_SUBS/$name.url"
+        fail "The router could not save the subscription."
+    fi
+}
+
+fetch_sub_url() {
+    url=$(urldecode "$(param url)")
+    case "$url" in
+        http://*|https://*) ;;
+        *) fail "A subscription address must start with http:// or https://."; return ;;
+    esac
+    f=$TMP.sub
+    e=$TMP.sub.err
+    curl -fsSL --max-time 25 -A "ZLT-X28" "$url" -o "$f" 2>"$e"
+    rc=$?
+    if [ "$rc" -ne 0 ] || [ ! -s "$f" ]; then
+        msg=$(tail -n 1 "$e" 2>/dev/null)
+        [ -n "$msg" ] || msg="no answer from the server"
+        fail "The router could not download that subscription: $msg"
+        return
+    fi
+    size=$(wc -c < "$f" | tr -d ' ')
+    case "$size" in ''|*[!0-9]*) size=0 ;; esac
+    if [ "$size" -gt 1500000 ]; then
+        fail "That subscription is too large (over 1.5 MB)."
+        return
+    fi
+    body=$(cat "$f")
+    reply true "" "\"body\":\"$(esc "$body")\""
+}
+
+delete_sub() {
+    name=$(urldecode "$(param name)")
+    valid_name "$name" || { fail "That subscription name is not valid."; return; }
+    [ -f "$SB_SUBS/$name.url" ] || { fail "No subscription named $name."; return; }
+    for f in "$SB_LINKS"/*.sub; do
+        [ -f "$f" ] || continue
+        [ "$(cat "$f" 2>/dev/null)" = "$name" ] || continue
+        n=${f##*/}; n=${n%.sub}
+        if [ "$(sb_active)" = "$n" ]; then
+            timeout 30 /usr/bin/vpn sb off >/dev/null 2>&1
+            rm -f "$SB_DIR/active.json"
+            echo "-" > "$SB_DIR/active_name"
+        fi
+        rm -f "$SB_LINKS/$n.json" "$SB_LINKS/$n.test.json" \
+              "$SB_LINKS/$n.link" "$SB_LINKS/$n.sub"
+        rm -rf "$SB_DIR/trash/$n"-*
+    done
+    rm -f "$SB_SUBS/$name.url"
+    reply true "$name and its links are deleted from the router."
 }
 
 # ---------------------------------------------------------------- dispatch
@@ -275,6 +410,18 @@ case "$ACT" in
 
     add_link|sb_add)
         add_link
+        ;;
+
+    sub_add|sub_save)
+        add_sub
+        ;;
+
+    sub_fetch|fetch_sub)
+        fetch_sub_url
+        ;;
+
+    sub_delete|sb_del_sub)
+        delete_sub
         ;;
 
     awg_on)
@@ -368,7 +515,8 @@ case "$ACT" in
             rm -f "$SB_DIR/active.json"
             echo "-" > "$SB_DIR/active_name"
         fi
-        rm -f "$SB_LINKS/$name.json" "$SB_LINKS/$name.test.json" "$SB_LINKS/$name.link"
+        rm -f "$SB_LINKS/$name.json" "$SB_LINKS/$name.test.json" \
+              "$SB_LINKS/$name.link" "$SB_LINKS/$name.sub"
         rm -rf "$SB_DIR/trash/$name"-*
         reply true "$name is deleted from the router."
         ;;

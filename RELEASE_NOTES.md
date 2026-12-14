@@ -1,3 +1,13 @@
+## ZLT X28 1.8.0
+
+**Your Shadowrocket link now imports, Cmd-V pastes, and subscriptions refresh.**
+
+- **Shadowrocket VLESS links were rejected.** Shadowrocket writes the whole server part as base64 (`vless://<base64(auto:uuid@host:port)>?...`) and uses older names for the options (`tls=1`, `peer`, `xtls=2`, `fingerprint=`). Both the Mac app and the router page now decode that form and map it to a normal VLESS Reality tunnel — including `pbk`, `sid`, Vision flow, SNI, and uTLS fingerprint. Standard `vless://` links keep working unchanged.
+- **Adding a subscription is now one action, in the app and on the phone page.** Paste the provider address under Links; the app or router downloads the list (plain newline links or v2rayN-style base64) and adds every link it can read. **Refresh** re-downloads the list, adds new links, and removes links that subscription dropped. Manual links and other subscriptions are left alone, and refreshing never switches the active tunnel.
+- **Subscription bookkeeping lives on the router** (`/data/zltx28/singbox/subs/`). Every generated link remembers which subscription owns it, so the Mac app and the router page see the same list and either one can refresh it.
+- **Cmd-V no longer beeps.** The app drives `NSApplication` directly and had no Edit menu, so macOS had nowhere to send Paste. A standard Edit menu (Undo, Redo, Cut, Copy, Paste, Select All) and application menu (About, Hide, Quit) are now installed.
+- **Links added from the router page now have a real Test file too.** The page sends both its tunnel config and its test config, and the router validates both with `sing-box check`. `web` is now version 4; the app replaces older pages on sight.
+
 ## ZLT X28 1.7.0
 
 **You can finally add a VPN — from the router's own page, from your phone, and from a Mac that has never touched the router.**

@@ -568,6 +568,8 @@ struct VPNView: View {
     @State private var renaming: ConfigEntry?
     @State private var confirmBulkDelete = false
     @State private var showPasteSheet = false
+    @State private var showSubscriptionSheet = false
+    @State private var pendingSubscriptionRemoval: SubscriptionEntry?
     @State private var splitUI = false
     @State private var killUI = false
 
@@ -632,6 +634,14 @@ struct VPNView: View {
                             + "them here. The router turns each one into its own tunnel and "
                             + "sends the whole Wi-Fi through whichever one you pick.")
 
+                InfoBox(title: "What is a subscription?",
+                        text: "A subscription is one web address your provider gives you. "
+                            + "Opening it returns a fresh list of links. Add it here once; "
+                            + "the app downloads the list and adds every link it understands. "
+                            + "Press Refresh whenever the provider changes your servers. "
+                            + "A refresh adds new links and removes links this subscription "
+                            + "dropped — it does not touch your other links or switch the VPN.")
+
                 InfoBox(title: "Why is there a Test button?",
                         text: "A link can look fine and still be dead — the server moved, "
                             + "the traffic got blocked, or the subscription ran out. Test "
@@ -651,6 +661,10 @@ struct VPNView: View {
         }
         .sheet(isPresented: $showPasteSheet) {
             PasteConfigSheet()
+                .environmentObject(model)
+        }
+        .sheet(isPresented: $showSubscriptionSheet) {
+            AddSubscriptionSheet()
                 .environmentObject(model)
         }
         .alert("Delete \(selection.count) configs?", isPresented: $confirmBulkDelete) {
@@ -694,6 +708,21 @@ struct VPNView: View {
                  + "for good, together with any copy already sitting in its trash "
                  + "folder. If it is the one in use, the tunnel stops first. This "
                  + "cannot be undone.")
+        }
+        .alert("Delete this subscription?",
+               isPresented: Binding(
+                    get: { pendingSubscriptionRemoval != nil },
+                    set: { if !$0 { pendingSubscriptionRemoval = nil } })) {
+            Button("Cancel", role: .cancel) { pendingSubscriptionRemoval = nil }
+            Button("Delete", role: .destructive) {
+                let name = pendingSubscriptionRemoval?.name
+                pendingSubscriptionRemoval = nil
+                if let name { Task { await model.removeSubscription(name) } }
+            }
+        } message: {
+            Text("\(pendingSubscriptionRemoval?.name ?? "This subscription") and every link "
+                 + "it added are removed from the router. If one of those links is active, "
+                 + "the tunnel stops first. Existing manual links stay.")
         }
         .alert("Restart the tunnel?", isPresented: $confirmRestart) {
             Button("Cancel", role: .cancel) {}
@@ -1046,6 +1075,12 @@ struct VPNView: View {
                     }
                     Spacer()
                     Button {
+                        showSubscriptionSheet = true
+                    } label: {
+                        Label("Add subscription", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .disabled(model.busy != nil)
+                    Button {
                         Task { await model.testAllLinks() }
                     } label: {
                         Label("Test all", systemImage: "waveform.path.ecg")
@@ -1053,7 +1088,7 @@ struct VPNView: View {
                     .disabled(model.links.isEmpty || model.busy != nil)
                 }
 
-                TextField("Paste a link — vless://, vmess://, trojan://, ss://, hysteria2://, or an Amnezia vpn:// link",
+                TextField("Paste a link or subscription URL — vless://, vmess://, trojan://, ss://, hysteria2://, https://…",
                           text: $pasted, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
                     .font(.callout.monospaced())
@@ -1096,6 +1131,16 @@ struct VPNView: View {
                               || model.busy != nil)
                 }
 
+                if !model.subscriptions.isEmpty {
+                    Divider()
+                    Text("Subscriptions").font(.system(size: 13, weight: .semibold))
+                    ForEach(Array(model.subscriptions.enumerated()), id: \.element.id) {
+                        index, entry in
+                        if index > 0 { Divider() }
+                        subscriptionRow(entry)
+                    }
+                }
+
                 if !model.sb.installed {
                     Text("The link engine installs with setup. Open Router setup and run "
                          + "it once, then paste links here.")
@@ -1131,6 +1176,7 @@ struct VPNView: View {
                         .font(.body.weight(.medium))
                         .lineLimit(1)
                     Chip(text: entry.kind)
+                    if !entry.sub.isEmpty { Chip(text: entry.sub) }
                     if active { Chip(text: "In use", color: .green) }
                 }
                 Text(entry.status.summary)
@@ -1159,6 +1205,41 @@ struct VPNView: View {
             }
             .buttonStyle(.borderless)
             .help("Delete this link from the router")
+            .disabled(model.busy != nil)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func subscriptionRow(_ entry: SubscriptionEntry) -> some View {
+        let count = model.links.filter { $0.sub == entry.name }.count
+        let host = URL(string: entry.url)?.host ?? entry.url
+        return HStack(spacing: 12) {
+            Image(systemName: "arrow.triangle.2.circlepath")
+                .foregroundStyle(Theme.muted)
+                .frame(width: 16)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.name)
+                    .font(.body.weight(.medium))
+                    .lineLimit(1)
+                Text("\(count) link\(count == 1 ? "" : "s") · \(host)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button("Refresh") {
+                Task { await model.refreshSubscription(entry.name) }
+            }
+            .buttonStyle(.bordered)
+            .disabled(model.busy != nil)
+            .help("Re-download this subscription and update its links")
+            Button {
+                pendingSubscriptionRemoval = entry
+            } label: {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.borderless)
+            .help("Delete this subscription and every link it added")
             .disabled(model.busy != nil)
         }
         .padding(.vertical, 4)
@@ -2776,6 +2857,79 @@ private struct PasteConfigSheet: View {
         let requested = name.trimmingCharacters(in: .whitespacesAndNewlines)
         dismiss()
         Task { await model.pasteConfig(text: body, name: requested.isEmpty ? nil : requested) }
+    }
+}
+
+/// Add a provider subscription. One web address replaces pasting every link by
+/// hand, and Refresh brings in whatever the provider changed later.
+private struct AddSubscriptionSheet: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var urlText = ""
+    @State private var name = ""
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Add a subscription").font(.headline)
+            Text("Paste the subscription address from your VPN provider. The app "
+                 + "downloads the list — plain links or base64, including Shadowrocket "
+                 + "links — and adds every link it understands. You can refresh it later.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            TextField("https://provider.example/subscription/…", text: $urlText)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 12, design: .monospaced))
+
+            HStack(spacing: 10) {
+                Button {
+                    if let raw = NSPasteboard.general.string(forType: .string) {
+                        urlText = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                } label: {
+                    Label("Paste from Clipboard", systemImage: "doc.on.clipboard")
+                }
+                .buttonStyle(.bordered)
+                Spacer()
+            }
+
+            TextField("Name (optional)", text: $name)
+                .textFieldStyle(.roundedBorder)
+
+            Text("If you leave the name empty, the provider’s host name is used.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if let error {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Add Subscription") { commit() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 560)
+    }
+
+    private func commit() {
+        let url = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parsed = URL(string: url),
+              let scheme = parsed.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            error = "The subscription address must start with http:// or https://."
+            return
+        }
+        let requested = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        dismiss()
+        Task { await model.addSubscription(url: url,
+                                           name: requested.isEmpty ? nil : requested) }
     }
 }
 
