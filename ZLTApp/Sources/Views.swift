@@ -1777,7 +1777,7 @@ struct SMSView: View {
             }
 
             if let err = model.smsError {
-                InfoBox(title: "Could not read SMS", text: err, tint: Theme.amber)
+                InfoBox(title: "Could not read SMS", text: err, icon: "exclamationmark.triangle")
             } else if model.smsLoading && model.smsMessages.isEmpty {
                 Card {
                     HStack(spacing: 10) {
