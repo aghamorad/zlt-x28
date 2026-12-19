@@ -257,13 +257,9 @@ struct HomeView: View {
             phoneCard
 
             InfoBox(title: "What the switch actually does",
-                    text: "On: everything on this Wi-Fi leaves through your VPN server "
-                        + "first, so websites see the server's address instead of your "
-                        + "SIM's. Off: traffic goes straight out over the mobile network, "
-                        + "for every device at once. The switch changes the route only — "
-                        + "it never touches your SIM, your plan, or your Wi-Fi password. "
-                        + "The full list of what this app can and cannot do is under "
-                        + "\"What it does\" in the sidebar.")
+                    text: "On uses the selected profile. Off returns connected devices to "
+                        + "the mobile carrier. If a VPN drops on its own, the kill switch "
+                        + "setting still applies. This switch never changes your SIM or Wi-Fi settings.")
         }
     }
 
@@ -333,16 +329,16 @@ struct HomeView: View {
                 VStack(alignment: .trailing, spacing: 8) {
                     Button {
                         Task {
-                            if model.vpnOn { await model.turnOff() } else { await model.turnOn() }
+                            if model.vpnCanTurnOff { await model.turnOff() } else { await model.turnOn() }
                         }
                     } label: {
-                        Label(model.vpnOn ? "Turn VPN Off" : "Turn VPN On",
-                              systemImage: model.vpnOn ? "power" : "lock.shield.fill")
+                        Label(model.vpnCanTurnOff ? "Turn VPN Off" : "Turn VPN On",
+                              systemImage: model.vpnCanTurnOff ? "power" : "lock.shield.fill")
                             .font(.system(size: 15, weight: .semibold))
                             .frame(minWidth: 150, minHeight: 46)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(model.vpnOn ? Theme.brick : Theme.amber)
+                    .tint(model.vpnCanTurnOff ? Theme.brick : Theme.amber)
                     .disabled(!model.provisioned || model.reach != .reachable
                               || model.busy != nil || model.setupRunning)
                     .help(model.provisioned ? "Turn the VPN on or off"
@@ -356,12 +352,18 @@ struct HomeView: View {
                 miniStat(label: "Router",
                          value: model.reachWord,
                          ok: model.reach == .reachable)
-                miniStat(label: model.engine == .amnezia ? "Config" : "Link",
+                miniStat(label: model.vpnCanTurnOff ? "VPN Profile" : "Selected Profile",
                          value: model.activeLabel,
-                         ok: model.engine == .amnezia ? !model.configs.isEmpty : !model.links.isEmpty)
+                         ok: model.activeLabel != "—" && model.activeLabel != "None")
                 miniStat(label: "Last check",
                          value: model.lastRefresh.map(Self.timeText) ?? "—",
                          ok: model.lastRefresh != nil)
+                Spacer(minLength: 0)
+                Button { section = .vpn } label: {
+                    Label("Profiles", systemImage: "list.bullet")
+                }
+                .buttonStyle(.borderless)
+                .disabled(!model.provisioned)
             }
         }
         .padding(20)
@@ -404,6 +406,9 @@ struct HomeView: View {
                     "Every device on this Wi-Fi is going out through "
                     + "\(model.activeLabel). Exit address \(model.activeExitIP).")
         }
+        if model.vpnCanTurnOff {
+            return ("VPN is not connected", "The router is still set to use the VPN. Turn it off to return to the carrier.")
+        }
         return ("VPN is off",
                 "Traffic goes straight out through \(model.carrier.shortOperator). "
                 + "Flip the switch to route it through the VPN.")
@@ -411,7 +416,7 @@ struct HomeView: View {
 
     private var toggle: Binding<Bool> {
         Binding(
-            get: { model.vpnOn },
+            get: { model.vpnCanTurnOff },
             set: { value in
                 Task {
                     if value { await model.turnOn() } else { await model.turnOff() }
@@ -823,7 +828,7 @@ struct VPNView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {
                             StatusDot(ok: model.vpnOn)
-                            Text(model.vpnOn ? "Tunnel is on" : "Tunnel is off")
+                            Text(model.vpnOn ? "Tunnel is on" : (model.vpnCanTurnOff ? "Tunnel is not connected" : "Tunnel is off"))
                                 .font(.title3.weight(.semibold))
                         }
                         Text(tunnelDetail)
@@ -832,7 +837,7 @@ struct VPNView: View {
                     }
                     Spacer()
                     Toggle("", isOn: Binding(
-                        get: { model.vpnOn },
+                        get: { model.vpnCanTurnOff },
                         set: { value in
                             Task {
                                 if value { await model.turnOn() }
@@ -1476,124 +1481,84 @@ struct SetupView: View {
     @EnvironmentObject private var model: AppModel
     @Binding var section: SidebarSection?
     @State private var confirmInstall = false
+    @State private var confirmRemove = false
+    @State private var confirmReinstall = false
 
     var body: some View {
         PageScroll {
             PageHeader(title: "Router setup",
-                       subtitle: "One time, about a minute. Safe to repeat.")
+                       subtitle: "Connect to the X28, then manage its VPN engine.")
 
-            ScopeNote("Setup adds three things to the router: the VPN engine, its "
-                      + "start-up service, and an SSH key for this app. It edits nothing "
-                      + "else, never flashes the firmware, and a factory reset removes it.")
-
-            if model.provisioned {
-                alreadyCard
+            if model.provisioned || model.engineRemoved {
+                maintenanceCard
             } else if model.routerAlreadySetUp {
                 pairOnlyCard
-            } else {
-                InfoBox(title: "Before you start",
-                        text: "This does not flash the router and does not reboot it. "
-                            + "Your internet keeps working the whole time. If anything "
-                            + "goes wrong, you can simply run setup again.")
             }
-
-            StepCard(number: 1,
-                     title: "Be on the router's Wi-Fi",
-                     detail: "The app talks to the router over your own home network; "
-                           + "nothing leaves the house during setup. The router lives at "
-                           + "192.168.70.1. Join the X28's Wi-Fi, or plug this Mac into "
-                           + "one of its LAN ports.",
-                     done: model.reach == .reachable) {
-                HStack(spacing: 10) {
-                    if model.reach == .reachable {
-                        Text("The router answered.").font(.callout).foregroundStyle(.green)
-                    } else {
-                        Text("Waiting for the router.").font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                    Button("Check again") { Task { await model.refresh() } }
-                        .disabled(model.busy != nil)
-                }
-            }
-
-            StepCard(number: 2,
-                     title: "Type the router's admin password",
-                     detail: "Every X28 has a settings page protected by a password. "
-                           + "The stock one is usually “admin” — it is printed on the "
-                           + "sticker under the router. The app uses it once, to install "
-                           + "its own key; after that it never needs the password again. "
-                           + "It is stored only on this Mac.",
-                     done: model.provisioned) {
-                VStack(alignment: .leading, spacing: 8) {
+            if !model.provisioned && !model.engineRemoved {
+                StepCard(number: 1,
+                         title: "Be on the router's Wi-Fi",
+                         detail: "The app talks to the router over your own home network; "
+                               + "nothing leaves the house during setup. The router lives at "
+                               + "192.168.70.1. Join the X28's Wi-Fi, or plug this Mac into "
+                               + "one of its LAN ports.",
+                         done: model.reach == .reachable) {
                     HStack(spacing: 10) {
-                        SecureField("Admin password", text: $model.password)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(maxWidth: 220)
-                        Button("Test password") {
-                            Task { await model.testLogin() }
+                        if model.reach == .reachable {
+                            Text("The router answered.").font(.callout).foregroundStyle(.green)
+                        } else {
+                            Text("Waiting for the router.").font(.callout)
+                                .foregroundStyle(.secondary)
                         }
-                        .disabled(model.busy != nil || model.reach != .reachable)
-                    }
-                    if model.reach != .reachable {
-                        Text("Connect to the router first.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Button("Check again") { Task { await model.refresh() } }
+                            .disabled(model.busy != nil)
                     }
                 }
-            }
 
-            StepCard(number: 3,
-                     title: "Install the VPN engine",
-                     detail: "This copies a small VPN program onto the router and gives "
-                           + "it a start-up service, so it comes back by itself after a "
-                           + "power cut. To do that, the app briefly opens the router's "
-                           + "own setup door, installs its key, and closes the door "
-                           + "again — exactly as it was. It does not touch the SIM, the "
-                           + "APN, the Wi-Fi settings, or the firmware.",
-                     done: model.provisioned,
-                     caution: "Keep the router powered during this step. If it is "
-                            + "interrupted, run setup again — nothing is left half "
-                            + "finished, and the next run replaces whatever is there.") {
-                HStack(spacing: 10) {
-                    if model.provisioned {
-                        Text("Installed.").font(.callout).foregroundStyle(.green)
-                        Button("Run setup again") { confirmInstall = true }
-                            .buttonStyle(.bordered)
-                            .disabled(model.setupRunning || model.reach != .reachable
-                                      || model.password.isEmpty)
-                        if model.setupRunning {
-                            ProgressView().controlSize(.small)
+                StepCard(number: 2,
+                         title: "Type the router's admin password",
+                         detail: "Every X28 has a settings page protected by a password. "
+                               + "The stock one is usually “admin” — it is printed on the "
+                               + "sticker under the router. The app uses it once, to install "
+                               + "its own key; after that it never needs the password again. "
+                               + "It is stored only on this Mac.",
+                         done: model.provisioned) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 10) {
+                            SecureField("Admin password", text: $model.password)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(maxWidth: 220)
+                            Button("Test password") {
+                                Task { await model.testLogin() }
+                            }
+                            .disabled(model.busy != nil || model.reach != .reachable)
                         }
-                    } else {
+                        if model.reach != .reachable {
+                            Text("Connect to the router first.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                StepCard(number: 3,
+                         title: "Install the VPN engine",
+                         detail: "This copies a small VPN program onto the router and gives "
+                               + "it a start-up service, so it comes back by itself after a "
+                               + "power cut. To do that, the app briefly opens the router's "
+                               + "own setup door, installs its key, and closes the door "
+                               + "again — exactly as it was. It does not touch the SIM, the "
+                               + "APN, the Wi-Fi settings, or the firmware.",
+                         done: model.provisioned,
+                         caution: "Keep the router powered during installation. If it’s "
+                                + "interrupted, reconnect and use the setup log to see what finished.") {
+                    HStack(spacing: 10) {
                         Button("Install the VPN engine") { confirmInstall = true }
                             .buttonStyle(.borderedProminent)
                             .disabled(model.setupRunning || model.reach != .reachable
                                       || model.password.isEmpty)
-                        if model.setupRunning {
-                            ProgressView().controlSize(.small)
-                        }
+                        if model.setupRunning { ProgressView().controlSize(.small) }
                     }
+                    logView
                 }
-                logView
-            }
-
-            StepCard(number: 4,
-                     title: "Add a VPN config",
-                     detail: "The engine is installed but idle until it has a server to "
-                           + "talk to. A config file (ends in .conf) carries the server "
-                           + "address and keys. Add it on the VPN page.",
-                     done: !model.configs.isEmpty) {
-                Button("Go to VPN configs") { section = .vpn }
-                    .disabled(!model.provisioned)
-            }
-
-            StepCard(number: 5,
-                     title: "Turn it on",
-                     detail: "Flip the switch on the Home page, then look at Health. "
-                           + "The handshake should say a few seconds ago and an exit "
-                           + "address should appear.",
-                     done: model.vpnOn) {
-                Button("Go to the switch") { section = .home }
-                    .disabled(!model.provisioned)
             }
         }
         .alert("Install the VPN engine on this router?",
@@ -1603,6 +1568,63 @@ struct SetupView: View {
         } message: {
             Text("The router is at 192.168.70.1. Files are copied over your local "
                  + "network. Nothing is flashed and the router is not rebooted.")
+        }
+        .alert("Uninstall the VPN engine?", isPresented: $confirmRemove) {
+            Button("Cancel", role: .cancel) { }
+            Button("Uninstall Engine", role: .destructive) {
+                Task { await model.uninstallEngine() }
+            }
+        } message: {
+            Text("This stops the VPN and returns devices to the SIM carrier. "
+                + "Your VPN profiles, links, subscriptions, and router settings stay on the router.")
+        }
+        .alert("Reinstall the VPN engine?", isPresented: $confirmReinstall) {
+            Button("Cancel", role: .cancel) { }
+            Button("Reinstall Engine") { Task { await model.reinstallPairedEngine() } }
+        } message: {
+            Text("The VPN will stop while the engine files are replaced. Your profiles "
+                + "stay in place, and the VPN stays off until you turn it on.")
+        }
+    }
+
+    private var maintenanceCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    StatusDot(ok: model.provisioned)
+                    Text(model.engineRemoved ? "VPN engine removed" : "VPN engine installed")
+                        .font(.headline)
+                }
+                Text(model.engineRemoved
+                     ? "Your profiles are still on the router. Reinstall to use them again."
+                     : "Start with Repair if the switch or web page is wrong. Reinstall replaces the engine. Uninstall removes it without deleting your profiles.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if model.provisioned && !model.sshPaired {
+                    Text("Connect this Mac to the router before changing the engine.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if model.provisioned {
+                    Button("Open VPN Controls") { section = .home }
+                    Button("Repair VPN Controls") { Task { await model.repairWebApp() } }
+                        .disabled(!model.canManageEngine)
+                }
+                Button("Reinstall Engine") { confirmReinstall = true }
+                    .disabled(!model.canManageEngine)
+                if model.provisioned {
+                    Button("Uninstall Engine…", role: .destructive) { confirmRemove = true }
+                        .disabled(!model.canManageEngine)
+                }
+                if !model.sshPaired && model.reach == .reachable {
+                    SecureField("Router admin password", text: $model.password)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 220)
+                    Button("Connect this Mac") { Task { await model.pairThisMac() } }
+                        .disabled(model.setupRunning || model.password.isEmpty)
+                }
+                logView
+            }
         }
     }
 

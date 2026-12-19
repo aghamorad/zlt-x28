@@ -1,3 +1,16 @@
+## ZLT X28 1.10.0
+
+**One reliable VPN Off switch across both engines, DNS safety, and live-verified API v7.**
+
+- **Router-wide VPN Off & unified power controller (API v7):** The Mac app and router page now call one locked `vpn power` controller (`flock`-protected) instead of switching AmneziaWG alone. Pressing **Off** records explicit Off intent before stopping either engine, stops both AmneziaWG and Links (`sing-box`), restores the mobile-carrier route and DNS, removes any stale kill-switch `REJECT` rule, and verifies the router state instead of reporting a false success.
+- **No more stale DNS trap:** Added `save_carrier_resolv()` so the local `dotbridge` resolver (`127.0.0.2`) is never saved as the carrier DNS backup. Restoring carrier DNS refuses a poisoned backup and falls back to `/tmp/resolv.conf.auto`.
+- **Faster, non-blocking status:** Fixed `vpn sb status quick` to forward its `quick` flag and skip the outbound `api.ipify.org` lookup. Live router checks answered `act=quick` in `0.027 s` and `act=status` in `0.116 s`.
+- **CLI `vpn awg off` stops both engines:** Non-init CLI `vpn awg off` now routes through `power_run off awg` under the shared lock.
+- **Keepalive & init retry safety:** Background retries never overwrite explicit Off intent, and route completion re-checks intent before diverting LAN traffic.
+- **Maintenance UI in Router Setup:** Paired-SSH-only **Repair VPN Controls**, **Reinstall Engine**, and **Uninstall Engine…** (preserves profiles, subscriptions, router settings, and pairing). See `docs/VPN-Maintenance.md`.
+- **Regression suite gated in CI:** Added simulated power policy, four-file deploy/rollback, unified controller concurrency, DNS backup guard, and uninstall safety tests to `./ZLTApp/Tests/run.sh` and `.github/workflows/release.yml`.
+- **Verified live on ZLT X28 (`web: 7`, `engine: 1`):** Confirmed clean carrier route, DNS, firewall, and locked `vpn power off` on real router hardware.
+
 ## ZLT X28 1.9.0
 
 **The Links list is now a clean, foldable folder view with flags.**

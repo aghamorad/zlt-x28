@@ -53,10 +53,15 @@ while :; do
     # the ipset.
     /usr/bin/vpn split ensure >/dev/null 2>&1
     /usr/bin/vpn kill enforce >/dev/null 2>&1
+    /usr/bin/vpn power wants-awg >/dev/null 2>&1 || { fail=0; continue; }
     if pgrep -f "amneziawg-go $TUN" >/dev/null 2>&1 && healthy; then
+        /usr/bin/vpn power wants-awg >/dev/null 2>&1 || continue
         fail=0
         routed || divert
         dns_ok || dns_fix
+        # Re-check after the route/DNS writes so a just-requested Off
+        # cannot leave a late keepalive divert behind.
+        /usr/bin/vpn awg settle >/dev/null 2>&1 || continue
         # Keeps the "exit IP" line on every screen fresh without any screen
         # waiting on the internet for it.
         /usr/bin/vpn awg ensure-exit >/dev/null 2>&1
@@ -66,7 +71,7 @@ while :; do
         if [ $fail -ge 2 ] && routed; then
             restore
         fi
-        if [ $fail -ge 2 ] && pgrep -f "amneziawg-go $TUN" >/dev/null 2>&1; then
+        if [ $fail -ge 2 ] && /usr/bin/vpn power wants-awg >/dev/null 2>&1 && pgrep -f "amneziawg-go $TUN" >/dev/null 2>&1; then
             AMNEZIAWG_FROM_INIT=1 /usr/bin/vpn awg on >/dev/null 2>&1
         fi
         # A restarted daemon needs the full bring-up, not just the route.

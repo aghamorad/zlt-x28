@@ -24,7 +24,7 @@ if [ "$ARCH" != "aarch64" ]; then
     exit 1
 fi
 
-for tool in ip iptables awk; do
+for tool in ip iptables awk flock; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         echo "FAILED: $tool is missing from this firmware"
         exit 1
@@ -42,11 +42,10 @@ for old in /usr/bin/amneziawg-go.bak-zlt /usr/bin/awgctl.bak-zlt \
 done
 
 PROGRAM_DIR=/data/zltx28/bin
-if ! mkdir -p "$PROGRAM_DIR" 2>/dev/null || ! touch "$PROGRAM_DIR/.writable" 2>/dev/null; then
-    echo "Note: /data is not writable, falling back to /usr/bin."
-    PROGRAM_DIR=/usr/bin
+if ! mkdir -p "$PROGRAM_DIR" 2>/dev/null || [ ! -w "$PROGRAM_DIR" ]; then
+    echo "FAILED: router storage is not writable; no engine files were replaced."
+    exit 1
 fi
-rm -f "$PROGRAM_DIR/.writable"
 mkdir -p /etc/amneziawg /var/run/amneziawg /usr/bin /data/zltx28
 
 free_kb() { df -k "$1" 2>/dev/null | awk 'NR==2 {print $4}'; }
@@ -126,14 +125,25 @@ if [ -x "$PROGRAM_DIR/sing-box" ] && "$PROGRAM_DIR/sing-box" version 2>/dev/null
     echo "sing-box $SB_VERSION already installed"
 else
     echo "Installing the link engine (sing-box $SB_VERSION, about 86 MB)…"
-    if ! ( curl -fsS --max-time 600 "$BASE/sing-box.gz" | gunzip -c \
-            > "$PROGRAM_DIR/sing-box.zlt-new" ); then
+    # BusyBox sh does not reliably expose curl's exit through a pipeline.
+    fifo=$TMP/sing-box.pipe
+    mkfifo "$fifo" || exit 1
+    curl -fsS --max-time 600 "$BASE/sing-box.gz" > "$fifo" &
+    download_pid=$!
+    unpack_ok=0; gunzip -c < "$fifo" > "$PROGRAM_DIR/sing-box.zlt-new" && unpack_ok=1
+    transfer_ok=0; wait "$download_pid" && transfer_ok=1
+    rm -f "$fifo"
+    if [ "$unpack_ok" != 1 ] || [ "$transfer_ok" != 1 ]; then
         echo "FAILED: could not download or unpack sing-box"
         rm -f "$PROGRAM_DIR/sing-box.zlt-new"
         exit 1
     fi
-    chmod 755 "$PROGRAM_DIR/sing-box.zlt-new"
-    "$PROGRAM_DIR/sing-box.zlt-new" version 2>/dev/null | head -1
+    chmod 755 "$PROGRAM_DIR/sing-box.zlt-new" || exit 1
+    if ! "$PROGRAM_DIR/sing-box.zlt-new" version 2>/dev/null | grep -Fq "$SB_VERSION"; then
+        rm -f "$PROGRAM_DIR/sing-box.zlt-new"
+        echo "FAILED: the replacement Links engine did not report the expected version"
+        exit 1
+    fi
     mv -f "$PROGRAM_DIR/sing-box.zlt-new" "$PROGRAM_DIR/sing-box" || \
         { echo "FAILED: could not replace sing-box"; exit 1; }
 fi
@@ -149,8 +159,9 @@ place split/ir.zone /data/zltx28/split/ir.zone 644 || echo "Note: the Iranian li
 # and the app puts them back by itself after a firmware update wipes /www.
 echo "Installing the phone web page…"
 mkdir -p /tzwww /tzwww/cgi-bin
-place web/index.html /tzwww/zlt.html 644 || echo "Note: the phone page was not installed"
-place web/zlt.cgi    /tzwww/cgi-bin/zlt    755 || echo "Note: the phone page API was not installed"
+place web/index.html /tzwww/zlt.html 644 || exit 1
+place web/zlt.cgi    /tzwww/cgi-bin/zlt    755 || exit 1
 
+rm -f /data/zltx28/engine-uninstalled || exit 1
 sync
 echo "ZLT_INSTALL_OK"

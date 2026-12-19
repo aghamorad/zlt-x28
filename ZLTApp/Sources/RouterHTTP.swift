@@ -10,11 +10,13 @@ enum RouterHTTP {
     struct StatusPayload: Decodable {
         struct AWG: Decodable {
             let on: Int
+            let routed: Int?
             let config: String
             let exit: String
         }
         struct SB: Decodable {
             let on: Int
+            let routed: Int?
             let link: String
         }
         struct ConfigItem: Decodable {
@@ -35,6 +37,7 @@ enum RouterHTTP {
         let sb: SB
         let split: Int?
         let kill: Int?
+        let wanted: Int?
         let web: Int?
         let engine: Int?
         let configs: [ConfigItem]
@@ -194,13 +197,20 @@ enum RouterHTTP {
         }
     }
 
+    static func power(_ verb: String, engine: String? = nil) async -> ActionReply {
+        let params: [(String, String)] = engine.map { [("engine", $0)] } ?? []
+        return await post(act: "vpn_" + verb, params: params, body: "",
+                          timeout: 155, powerRequest: true)
+    }
+
     private static func post(act: String, params: [(String, String)], body: String,
-                             timeout: TimeInterval) async -> ActionReply {
+                             timeout: TimeInterval, powerRequest: Bool = false) async -> ActionReply {
         guard let url = endpointURL(act: act, params: params) else {
             return ActionReply(ok: false, say: "Invalid router request.")
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
+        if powerRequest { request.setValue("power", forHTTPHeaderField: "X-ZLT-Intent") }
         request.setValue("text/plain; charset=utf-8", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(body.utf8)
         let session = makeSession(timeout: timeout)

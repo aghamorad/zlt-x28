@@ -41,6 +41,7 @@ SPLIT_ZONE=/data/zltx28/split/ir.zone
 SPLIT_FLAG=/data/zltx28/split/enabled
 KILL_FLAG=/data/zltx28/killswitch
 WANTED_FLAG=/data/zltx28/wanted
+POWER_LOCK=/var/lock/zlt-x28-power.lock
 
 # The address the LAN currently exits from. Asking the internet for it takes
 # seconds and can fail outright — and `status` is what the app, the phone page
@@ -93,8 +94,18 @@ boot_state() {
 }
 
 on() {
-    # Only one engine may own table 17000 at a time.
-    if sb_running; then "$0" sb off; fi
+    # An init/keepalive retry is not an explicit user request to turn on.
+    # It must never write intent or stop a different selected engine.
+    if [ -n "${AMNEZIAWG_FROM_INIT:-}" ]; then
+        awg_wanted || return 1
+    else
+        set_wanted awg || return 1
+        kill_enforce
+        if sb_running || [ "$(sb_boot)" = enabled ]; then
+            POWER_KEEP_INTENT=1 sb_off || return 1
+        fi
+    fi
+    kill_enforce
 
     # Let procd own the daemon when the service exists. Calling start on a service
     # that is already running hangs under procd, so only start it when it is down.
@@ -103,7 +114,7 @@ on() {
         # A timeout turns a frozen router into a clear failure instead.
         timeout 10 "$INIT" enable >/dev/null 2>&1
         if ! running; then
-            timeout 15 env AMNEZIAWG_FROM_INIT=1 "$INIT" start >/dev/null 2>&1
+            timeout 15 env AMNEZIAWG_FROM_INIT=1 "$INIT" start >/dev/null 2>&1 9>&-
             i=0
             while [ $i -lt 25 ] && ! running; do i=$((i + 1)); sleep 1; done
         fi
@@ -119,7 +130,7 @@ on() {
         # Do NOT set WG_PROCESS_FOREGROUND here: that makes the daemon run in the
         # foreground and this script would hang on the next line forever. Without it
         # the daemon detaches itself, which is what an ad-hoc start wants.
-        /usr/bin/amneziawg-go "$TUN" >/dev/null 2>&1
+        /usr/bin/amneziawg-go "$TUN" >/dev/null 2>&1 9>&-
     fi
 
     i=0
@@ -171,9 +182,9 @@ on() {
         return 1
     fi
 
-    ip route replace default dev "$TUN" table $TABLE
-    mkdir -p "$(dirname "$WANTED_FLAG")"; echo 1 > "$WANTED_FLAG"
-    kill_block_off
+    awg_wanted || return 1
+    ip route replace default dev "$TUN" table $TABLE || return 1
+    kill_enforce
 
     iptables -t nat -C POSTROUTING -o "$TUN" -j MASQUERADE 2>/dev/null || \
         iptables -t nat -A POSTROUTING -o "$TUN" -j MASQUERADE
@@ -186,13 +197,14 @@ on() {
     ip route replace 1.1.1.1/32 dev "$TUN"
     ip route replace 100.64.0.1/32 dev "$TUN"
     if ! pgrep -x dotbridge >/dev/null 2>&1; then
-        /usr/bin/dotbridge -listen $DOT:53 >/tmp/dotbridge.log 2>&1 &
+        /usr/bin/dotbridge -listen $DOT:53 >/tmp/dotbridge.log 2>&1 9>&- &
         sleep 1
     fi
-    [ -f "$RESOLV.carrier" ] || cp "$RESOLV" "$RESOLV.carrier" 2>/dev/null
+    save_carrier_resolv
     echo "nameserver $DOT" > "$RESOLV"
     kill -HUP $(pgrep -x dnsmasq) 2>/dev/null
 
+    finish_route_awg || return 1
     say "amneziawg ON  (LAN -> tunnel via table $TABLE, back at boot: $(boot_state))"
     # The exit address just changed. Record it without holding up the caller.
     rm -f "$EXIT_CACHE" 2>/dev/null
@@ -200,21 +212,22 @@ on() {
 }
 
 off() {
+    if [ "${POWER_KEEP_INTENT:-0}" != 1 ] && [ -z "${AMNEZIAWG_FROM_INIT:-}" ] &&
+       ! engine_wanted sb && ! route_uses "$SB_TUN"; then
+        set_wanted 0 || return 1
+    fi
     # Stop the procd service first, otherwise it would respawn the daemon we kill below.
     if [ -z "$AMNEZIAWG_FROM_INIT" ] && [ -x "$INIT" ]; then
-        timeout 10 env AMNEZIAWG_FROM_INIT=1 "$INIT" stop >/dev/null 2>&1
+        timeout 10 env AMNEZIAWG_FROM_INIT=1 "$INIT" stop >/dev/null 2>&1 9>&-
         timeout 10 "$INIT" disable >/dev/null 2>&1
     fi
 
-    echo 0 > "$WANTED_FLAG" 2>/dev/null
-    kill_block_off
-    ip route replace default dev "$WAN" table $TABLE 2>/dev/null
-    ip route del 1.1.1.1/32 dev "$TUN" 2>/dev/null
-    ip route del 100.64.0.1/32 dev "$TUN" 2>/dev/null
-    if [ -f "$RESOLV.carrier" ]; then
-        cp "$RESOLV.carrier" "$RESOLV"
-        kill -HUP $(pgrep -x dnsmasq) 2>/dev/null
+    awg_off_failed=0
+    if ! route_uses "$SB_TUN"; then
+        restore_carrier || awg_off_failed=1
     fi
+    clear_tunnel_dns_routes "$TUN"
+    kill_enforce
     iptables -t nat -D POSTROUTING -o "$TUN" -j MASQUERADE 2>/dev/null
     iptables -t mangle -D FORWARD -o "$TUN" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null
     if running; then
@@ -226,9 +239,13 @@ off() {
         i=$((i + 1)); sleep 1
     done
     ip link delete "$TUN" 2>/dev/null
-    say "amneziawg OFF (LAN -> raw carrier, back at boot: $(boot_state))"
+    if running || [ "$(boot_state)" = enabled ]; then
+        say "FAILED: AmneziaWG is still running or enabled at boot"; return 1
+    fi
+    [ "$awg_off_failed" = 0 ] || return 1
+    say "amneziawg OFF (back at boot: $(boot_state))"
     rm -f "$EXIT_CACHE" 2>/dev/null
-    exit_refresh_background
+    if [ "${POWER_STOP_ALL:-0}" != 1 ]; then exit_refresh_background; fi
 }
 
 status() {
@@ -237,6 +254,7 @@ status() {
     say "boot     : $(boot_state)  (comes back after a reboot only if enabled)"
     split_status
     kill_status
+    if vpn_wanted; then say "wanted   : on"; else say "wanted   : off"; fi
     ip route show table $TABLE 2>/dev/null | sed 's/^/route    : /'
     if [ -S "$SOCK" ]; then
         /usr/bin/awgctl show "$SOCK" 2>/dev/null | \
@@ -279,7 +297,7 @@ exit_refresh() {
 
 # Fire and forget: the caller has a page to render.
 exit_refresh_background() {
-    ( exit_refresh >/dev/null 2>&1 </dev/null & )
+    ( exit_refresh >/dev/null 2>&1 </dev/null 9>&- & )
 }
 
 # Older than two minutes, or never asked. The keepalive uses this so a healthy
@@ -343,7 +361,12 @@ sb_route() {
         return 1
     fi
 
-    ip route replace default dev "$SB_TUN" table $TABLE
+    # A probe or init callback may finish after the user has pressed Off.
+    action_intent=$(wanted_value)
+    case "$action_intent" in 0|awg) return 1 ;; esac
+    ip route replace default dev "$SB_TUN" table $TABLE || return 1
+    # The init callback cannot write intent; only explicit On can do that.
+    kill_enforce
 
     iptables -t nat -C POSTROUTING -o "$SB_TUN" -j MASQUERADE 2>/dev/null || \
         iptables -t nat -A POSTROUTING -o "$SB_TUN" -j MASQUERADE
@@ -353,33 +376,31 @@ sb_route() {
     ip route replace 1.1.1.1/32 dev "$SB_TUN"
     ip route replace 100.64.0.1/32 dev "$SB_TUN"
     if ! pgrep -x dotbridge >/dev/null 2>&1; then
-        /usr/bin/dotbridge -listen $DOT:53 >/tmp/dotbridge.log 2>&1 &
+        /usr/bin/dotbridge -listen $DOT:53 >/tmp/dotbridge.log 2>&1 9>&- &
         sleep 1
     fi
-    [ -f "$RESOLV.carrier" ] || cp "$RESOLV" "$RESOLV.carrier" 2>/dev/null
+    save_carrier_resolv
     echo "nameserver $DOT" > "$RESOLV"
     kill -HUP $(pgrep -x dnsmasq) 2>/dev/null
+    finish_route_sb || return 1
     say "singbox ON  (link: $(sb_active), LAN -> tunnel via table $TABLE, back at boot: $(sb_boot))"
 }
 
 sb_unroute() {
-    if ! running; then
-        ip route replace default dev "$WAN" table $TABLE 2>/dev/null
+    if ! route_uses "$TUN"; then
+        restore_carrier || return 1
     fi
-    ip route del 1.1.1.1/32 dev "$SB_TUN" 2>/dev/null
-    ip route del 100.64.0.1/32 dev "$SB_TUN" 2>/dev/null
-    if [ -f "$RESOLV.carrier" ]; then
-        cp "$RESOLV.carrier" "$RESOLV"
-        kill -HUP $(pgrep -x dnsmasq) 2>/dev/null
-    fi
+    clear_tunnel_dns_routes "$SB_TUN"
     iptables -t nat -D POSTROUTING -o "$SB_TUN" -j MASQUERADE 2>/dev/null
     iptables -t mangle -D FORWARD -o "$SB_TUN" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null
+    kill_enforce
+    return 0
 }
 
 sb_stop() {
     if [ -z "$SB_FROM_INIT" ] && [ -x "$SB_INIT" ]; then
-        SB_FROM_INIT=1 "$SB_INIT" stop >/dev/null 2>&1
-        "$SB_INIT" disable >/dev/null 2>&1
+        timeout 10 env SB_FROM_INIT=1 "$SB_INIT" stop >/dev/null 2>&1 9>&-
+        timeout 10 "$SB_INIT" disable >/dev/null 2>&1
     fi
     pids=$(pgrep -f "sing-box run -c $SB_DIR/active.json" 2>/dev/null)
     [ -n "$pids" ] && kill $pids 2>/dev/null
@@ -405,12 +426,12 @@ sb_stop() {
 
 sb_spawn() {
     if [ -z "$SB_FROM_INIT" ] && [ -x "$SB_INIT" ]; then
-        "$SB_INIT" enable >/dev/null 2>&1
+        timeout 10 "$SB_INIT" enable >/dev/null 2>&1 9>&-
         if ! sb_running; then
-            SB_FROM_INIT=1 "$SB_INIT" start >/dev/null 2>&1
+            timeout 15 env SB_FROM_INIT=1 "$SB_INIT" start >/dev/null 2>&1 9>&-
         fi
     elif ! sb_running; then
-        "$SB_BIN" run -c "$SB_DIR/active.json" >/tmp/singbox.log 2>&1 &
+        "$SB_BIN" run -c "$SB_DIR/active.json" >/tmp/singbox.log 2>&1 9>&- &
     fi
     i=0
     while [ $i -lt 20 ]; do
@@ -423,23 +444,101 @@ sb_on() {
     [ -x "$SB_BIN" ] || { say "FAILED: the link engine is not installed on this router"; return 1; }
     [ -f "$SB_DIR/active.json" ] || { say "FAILED: no link selected (add one in the app)"; return 1; }
 
-    if running; then "$0" awg off; fi
+    set_wanted sb || return 1
+    kill_enforce
+    if running || [ "$(boot_state)" = enabled ]; then
+        POWER_KEEP_INTENT=1 off || return 1
+    fi
 
     sb_spawn
     sb_route && return 0
 
     # The gate is strict, so a daemon that came up against a stale device would
     # otherwise strand the user. One clean restart, then the same gate again.
+    engine_wanted sb || return 1
     say "no traffic yet — restarting the engine cleanly and retrying once…"
     sb_stop
+    engine_wanted sb || return 1
     sb_spawn
     sb_route
 }
 
 sb_off() {
-    sb_unroute
+    if [ "${POWER_KEEP_INTENT:-0}" != 1 ] && ! engine_wanted awg && ! route_uses "$TUN"; then
+        set_wanted 0 || return 1
+    fi
     sb_stop
-    say "singbox OFF (LAN -> raw carrier, back at boot: $(sb_boot))"
+    sb_unroute || return 1
+    if sb_running || [ "$(sb_boot)" = enabled ]; then
+        say "FAILED: the link engine is still running or enabled at boot"; return 1
+    fi
+    rm -f "$EXIT_CACHE" 2>/dev/null
+    say "singbox OFF (back at boot: $(sb_boot))"
+}
+
+# The main Off button is deliberately independent of the selected UI tab.
+power_off() {
+    set_wanted 0 || return 1
+    power_failed=0
+    POWER_STOP_ALL=1 sb_off || power_failed=1
+    POWER_STOP_ALL=1 off || power_failed=1
+    restore_carrier || power_failed=1
+    kill_block_off
+    if [ "$power_failed" != 0 ] || running || sb_running ||
+       ! route_uses "$WAN" || kill_block_present; then
+        say "FAILED: could not verify both engines off and carrier routing restored"
+        return 1
+    fi
+    say "VPN is off; carrier routing restored."
+}
+
+# One explicit power change from any client at a time. POSIX shell runs
+# inside the router's existing process supervisor; the kernel frees the
+# lock even if the caller disconnects. Status reads never take the lock.
+with_power_lock() (
+    command -v flock >/dev/null 2>&1 ||
+        { say "FAILED: router firmware lacks the VPN control lock"; exit 1; }
+    umask 077
+    mkdir -p "$(dirname "$POWER_LOCK")" || exit 1
+    exec 9>>"$POWER_LOCK"
+    flock -n 9 || { say "VPN is already changing. Wait for the current action."; exit 75; }
+    "$@"
+)
+
+power_run() {
+    operation=$1
+    target=$2
+    case "$operation" in
+        off) power_off; return $? ;;
+        on|restart) ;;
+        *) say "FAILED: unknown VPN power command"; return 2 ;;
+    esac
+    if [ "$target" = active ]; then
+        case "$(wanted_value)" in
+            awg|sb) target=$(wanted_value) ;;
+            *) if sb_running && route_uses "$SB_TUN"; then target=sb
+               elif running && route_uses "$TUN"; then target=awg
+               else say "FAILED: no active VPN to restart"; return 1; fi ;;
+        esac
+    fi
+    case "$target" in
+        awg) [ -s "$CONF" ] || { say "Choose an AmneziaWG profile first."; return 1; } ;;
+        sb) [ -x "$SB_BIN" ] && [ -s "$SB_DIR/active.json" ] ||
+            { say "Choose a saved link first."; return 1; } ;;
+        *) say "FAILED: unknown VPN engine"; return 2 ;;
+    esac
+    if [ "$operation" = restart ]; then
+        set_wanted "$target" || return 1
+        kill_enforce
+        case "$target" in
+            awg) POWER_KEEP_INTENT=1 off || return 1 ;;
+            sb) POWER_KEEP_INTENT=1 sb_off || return 1 ;;
+        esac
+    fi
+    case "$target" in
+        awg) on && running && route_uses "$TUN" ;;
+        sb) sb_on && sb_running && route_uses "$SB_TUN" ;;
+    esac
 }
 
 sb_use() {
@@ -523,7 +622,6 @@ sb_status() {
     fi
 }
 
-sb_
 # ---- split tunnelling -------------------------------------------------------
 split_rule_present() {
     iptables -t mangle -C PREROUTING -i br0 -m set --match-set "$SPLIT_SET" dst \
@@ -582,10 +680,72 @@ kill_block_on() {
         -m mark ! --mark 0x100 -j REJECT
 }
 kill_enabled() { [ "$(cat "$KILL_FLAG" 2>/dev/null)" = "1" ]; }
-vpn_wanted()   { [ "$(cat "$WANTED_FLAG" 2>/dev/null)" = "1" ]; }
+wanted_value() { cat "$WANTED_FLAG" 2>/dev/null; }
+set_wanted() {
+    mkdir -p "$(dirname "$WANTED_FLAG")" &&
+        printf '%s\n' "$1" > "$WANTED_FLAG.$$" &&
+        mv -f "$WANTED_FLAG.$$" "$WANTED_FLAG"
+}
+engine_wanted() { [ "$(wanted_value)" = "$1" ]; }
+awg_wanted() { case "$(wanted_value)" in awg) return 0 ;; 1) ! sb_running ;; *) return 1 ;; esac; }
+vpn_wanted() { case "$(wanted_value)" in 1|awg|sb) return 0 ;; *) return 1 ;; esac; }
+route_uses() {
+    ip route show table "$TABLE" 2>/dev/null | awk -v dev="$1" '
+        $1=="default" { for (i=2; i<NF; i++) if ($i=="dev" && $(i+1)==dev) found=1 }
+        END { exit !found }'
+}
+# Keep observational retry paths read-only with respect to intent; if Off
+# arrived during route application undo only our own stale changes.
+finish_route_awg() {
+    awg_wanted && return 0
+    [ "$(wanted_value)" = 0 ] && route_uses "$TUN" && { restore_carrier; clear_tunnel_dns_routes "$TUN"; }
+    return 1
+}
+finish_route_sb() {
+    case "$(wanted_value)" in
+        0) route_uses "$SB_TUN" && sb_unroute; return 1 ;;
+        awg) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+clear_tunnel_dns_routes() {
+    ip route del 1.1.1.1/32 dev "$1" 2>/dev/null || :
+    ip route del 100.64.0.1/32 dev "$1" 2>/dev/null || :
+}
+save_carrier_resolv() {
+    # Never overwrite a good carrier backup, and never back up a file that
+    # already points at our local dotbridge resolver (127.0.0.2).
+    if [ -s "$RESOLV.carrier" ] && ! grep -q "^nameserver $DOT\$" "$RESOLV.carrier" 2>/dev/null; then
+        return 0
+    fi
+    if [ -s "$RESOLV" ] && ! grep -q "^nameserver $DOT\$" "$RESOLV" 2>/dev/null; then
+        cp "$RESOLV" "$RESOLV.carrier" 2>/dev/null || :
+    fi
+}
+restore_carrier() {
+    ip route replace default dev "$WAN" table "$TABLE" 2>/dev/null ||
+        { say "FAILED: could not restore the carrier route"; return 1; }
+    if [ -s "$RESOLV.carrier" ] && ! grep -q "^nameserver $DOT\$" "$RESOLV.carrier" 2>/dev/null; then
+        cp "$RESOLV.carrier" "$RESOLV" || return 1
+        pids=$(pgrep -x dnsmasq) && kill -HUP $pids 2>/dev/null || :
+    elif [ -s /tmp/resolv.conf.auto ] && ! grep -q "^nameserver $DOT\$" /tmp/resolv.conf.auto 2>/dev/null; then
+        cp /tmp/resolv.conf.auto "$RESOLV" || return 1
+        pids=$(pgrep -x dnsmasq) && kill -HUP $pids 2>/dev/null || :
+    fi
+}
+tunnel_owns_route() {
+    case "$(wanted_value)" in
+        awg) running && route_uses "$TUN" ;;
+        sb) sb_running && route_uses "$SB_TUN" ;;
+        1) { running && route_uses "$TUN"; } || { sb_running && route_uses "$SB_TUN"; } ;;
+        *) return 1 ;;
+    esac
+}
 kill_enforce() {
-    if vpn_wanted && kill_enabled && ! ip route show table $TABLE 2>/dev/null | grep -q "^default dev $TUN"; then
-        kill_block_on
+    if vpn_wanted && kill_enabled && ! tunnel_owns_route; then
+        vpn_wanted && kill_block_on
+        # A concurrent explicit Off must not leave the protection rule behind.
+        vpn_wanted || kill_block_off
     else
         kill_block_off
     fi
@@ -616,10 +776,11 @@ usage() {
 case "$1" in
     awg|"")
         case "$2" in
-            on) on ;;
-            off) off ;;
-            restart) off; on ;;
+            on) if [ -n "${AMNEZIAWG_FROM_INIT:-}" ]; then on; else with_power_lock power_run on awg; fi ;;
+            off) if [ -n "${AMNEZIAWG_FROM_INIT:-}" ]; then off; else with_power_lock power_run off awg; fi ;;
+            restart) with_power_lock power_run restart awg ;;
             status) status ;;
+            settle) finish_route_awg ;;
             exit) exit_show ;;
             ensure-exit) exit_stale && exit_refresh_background; true ;;
             use) use_conf "$3" ;;
@@ -627,11 +788,21 @@ case "$1" in
             *) usage ;;
         esac
         ;;
+    power)
+        case "$2" in
+            on|restart|off) with_power_lock power_run "$2" "${3:-active}" ;;
+            version) say 7 ;;
+            wanted) vpn_wanted ;;
+            wants-awg) awg_wanted ;;
+            *) say "usage: vpn power on|restart awg|sb|active, or vpn power off"; exit 2 ;;
+        esac
+        ;;
     split)
         case "$2" in
             on) split_on ;;
             off) split_off ;;
             ensure) split_ensure ;;
+            suspend) split_rule_off; split_route_off; ! split_rule_present && ! split_route_present ;;
             status) split_status ;;
             *) say "usage: vpn split on|off|status"; exit 2 ;;
         esac
@@ -647,11 +818,12 @@ case "$1" in
         ;;
     sb)
         case "$2" in
-            on) sb_on ;;
-            off) sb_off ;;
-            restart) sb_off; sb_on ;;
-            status) sb_status ;;
+            on) with_power_lock power_run on sb ;;
+            off) with_power_lock sb_off ;;
+            restart) with_power_lock power_run restart sb ;;
+            status) sb_status "$@" ;;
             route) sb_route ;;
+            unroute) sb_unroute ;;
             use) sb_use "$3" ;;
             list) sb_links ;;
             test) sb_test "$3" ;;

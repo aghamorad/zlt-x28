@@ -64,6 +64,17 @@ function run(argv) {
         else { throw new Error('FAIL: ' + message); }
     }
 
+    var stopped = {awg:{on:0}, sb:{on:0}, wanted:0};
+    check(P.powerState(stopped,'configs').action === 'vpn_on' && P.powerState(stopped,'configs').engine === 'awg', 'configs select AWG only when off');
+    check(P.powerState(stopped,'links').action === 'vpn_on' && P.powerState(stopped,'links').engine === 'sb', 'links select sing-box only when off');
+    check(P.powerState({awg:{on:1}},'links').action === 'vpn_off', 'AWG Off ignores the open tab');
+    check(P.powerState({sb:{on:1}},'configs').action === 'vpn_off', 'Links Off ignores the open tab');
+    check(P.powerState({wanted:1},'links').action === 'vpn_off', 'failed wanted tunnel can be stopped');
+    check(!P.powerState({wanted:1},'links').on, 'wanted does not claim connected');
+    check(P.powerState({sb:{on:1,routed:0}},'configs').action === 'vpn_off' &&
+          !P.powerState({sb:{on:1,routed:0}},'configs').on, 'unrouted daemon is stoppable but not connected');
+    check(P.powerState({awg:{on:1},sb:{on:1}},'links').action === 'vpn_off', 'both daemons use global Off');
+
     var shadowrocket = 'vless://YXV0bzoxMTExMTExMS0yMjIyLTQzMzMtODQ0NC01NTU1NTU1NTU1NTVAbm9kZS11czEuZXhhbXBsZS5jb206NDQz?remarks=%F0%9F%87%BA%F0%9F%87%B8%20%D8%A2%D9%85%D8%B1%DB%8C%DA%A9%D8%A7&tls=1&peer=example.com&udp=1&xtls=2&pbk=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8&sid=0123456789abcdef&fingerprint=firefox';
     var built = P.buildLink(shadowrocket);
     check(!!built, 'Shadowrocket VLESS link built');

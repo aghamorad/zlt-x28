@@ -68,6 +68,7 @@ struct TunnelStatus: Equatable {
     var config = "—"
     var splitOn = false
     var killOn = false
+    var wanted = false
 
     var isOn: Bool { daemonRunning && routeThroughTunnel }
 
@@ -765,6 +766,7 @@ final class AppModel: ObservableObject {
 
     @Published var setupLog: [String] = []
     @Published var setupRunning = false
+    @Published var engineRemoved = false
     @Published var setupFinished = false
 
     @Published var password: String =
@@ -777,7 +779,8 @@ final class AppModel: ObservableObject {
     private var attemptedAutoPair = false
     private let server = FileServer(root: AppResources.routerDirectory)
 
-    var vpnOn: Bool { engine == .amnezia ? status.isOn : sb.isOn }
+    var vpnOn: Bool { status.isOn || sb.isOn }
+    var vpnCanTurnOff: Bool { vpnOn || status.daemonRunning || sb.running || status.wanted }
     var linksReady: Bool { sb.installed && !links.isEmpty }
 
     /// The name of whatever is actually carrying traffic, so no screen has to
@@ -786,12 +789,12 @@ final class AppModel: ObservableObject {
         links.first { $0.name == sb.active }?.label ?? sb.active
     }
     var activeLabel: String {
-        engine == .amnezia
-            ? (currentConfig == "—" ? "None" : currentConfig)
-            : activeLinkLabel
+        (sb.isOn || (!status.isOn && engine != .amnezia))
+            ? activeLinkLabel
+            : (currentConfig == "—" ? "None" : currentConfig)
     }
     var activeExitIP: String {
-        engine == .amnezia ? status.exitIP : sb.exitIP
+        (sb.isOn || (!status.isOn && engine != .amnezia)) ? sb.exitIP : status.exitIP
     }
 
     // MARK: - Reading the router
@@ -855,6 +858,19 @@ final class AppModel: ObservableObject {
         panelAuthFailed = authRejected
 
         var probe = await Self.probeRouterOverSSH()
+        engineRemoved = probe.ok && probe.trimmed == "ENGINE_UNINSTALLED"
+        if engineRemoved {
+            reach = .reachable
+            provisioned = false
+            sshPaired = true
+            routerAlreadySetUp = false
+            engineBusy = false
+            webAppReady = false
+            status = TunnelStatus()
+            sb = SBTunnelStatus()
+            lastRefresh = Date()
+            return
+        }
         var sshOK = probe.ok && probe.output.contains("daemon")
 
         if !sshOK {
@@ -967,11 +983,12 @@ final class AppModel: ObservableObject {
         var nextStatus = status
         let isOn = payload.awg.on == 1
         nextStatus.daemonRunning = isOn
-        nextStatus.routeThroughTunnel = isOn
+        nextStatus.routeThroughTunnel = (payload.awg.routed ?? payload.awg.on) == 1
         nextStatus.config = payload.awg.config.isEmpty ? "—" : payload.awg.config
         nextStatus.exitIP = payload.awg.exit.isEmpty ? "—" : payload.awg.exit
         nextStatus.splitOn = (payload.split ?? 0) == 1
         nextStatus.killOn = (payload.kill ?? 0) == 1
+        nextStatus.wanted = payload.wanted == 1
         status = nextStatus
         currentConfig = nextStatus.config
         configs = payload.configs.map { ConfigEntry(name: $0.name, endpoint: $0.endpoint) }
@@ -979,7 +996,7 @@ final class AppModel: ObservableObject {
         var nextSB = sb
         nextSB.installed = true
         nextSB.running = payload.sb.on == 1
-        nextSB.routed = payload.sb.on == 1
+        nextSB.routed = (payload.sb.routed ?? payload.sb.on) == 1
         nextSB.active = payload.sb.link.isEmpty ? "-" : payload.sb.link
         sb = nextSB
         links = payload.links.map { item in
@@ -998,7 +1015,8 @@ final class AppModel: ObservableObject {
 
     private static func probeRouterOverSSH() async -> ShellResult {
         await RouterSSH.run(
-            "/usr/bin/vpn awg list 2>/dev/null; echo '@@'; "
+            "if [ -f /data/zltx28/engine-uninstalled ]; then echo ENGINE_UNINSTALLED; exit 0; fi; "
+            + "/usr/bin/vpn awg list 2>/dev/null; echo '@@'; "
             + "/usr/bin/vpn awg status 2>/dev/null; echo '@@'; "
             + "for f in /etc/amneziawg/awg0.conf.*; do [ -f \"$f\" ] || continue; "
             + "n=${f##*.}; [ \"$n\" = current ] && continue; "
@@ -1067,7 +1085,7 @@ final class AppModel: ObservableObject {
     /// Copies the page and its tiny API into /tzwww, where the router's own web
     /// server serves them. Safe to run any time; it overwrites its own files only.
     func repairWebApp() async {
-        guard !repairingWebApp, provisioned else { return }
+        guard !repairingWebApp, provisioned, sshPaired, !setupRunning, !engineRemoved else { return }
         repairingWebApp = true
         defer { repairingWebApp = false }
         let ok = await Self.installWebAppFiles()
@@ -1080,28 +1098,85 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The page version this build installs and expects. 5 = folder groups + flags.
-    static let requiredWebVersion = 5
+    /// Web API version 7 shares one power controller between both clients.
+    static let requiredWebVersion = 7
 
     static func installWebAppFiles() async -> Bool {
         let root = AppResources.routerDirectory
-        let page = root.appendingPathComponent("web/index.html")
-        let api = root.appendingPathComponent("web/zlt.cgi")
-        guard FileManager.default.fileExists(atPath: page.path),
-              FileManager.default.fileExists(atPath: api.path) else { return false }
-        _ = await RouterSSH.run("mkdir -p /tzwww /tzwww/cgi-bin", timeout: 20)
-        // Copy to /tmp first: scp lands files 0600, and moving them into place
-        // afterwards lets one command set the modes the web server needs.
-        let a = await RouterSSH.scp(page, to: "/tmp/zlt-page.html")
-        let b = await RouterSSH.scp(api, to: "/tmp/zlt-api.cgi")
-        guard a.ok, b.ok else { return false }
-        let done = await RouterSSH.run(
-            "chmod 644 /tmp/zlt-page.html; chmod 755 /tmp/zlt-api.cgi; "
-            + "mv -f /tmp/zlt-page.html /tzwww/zlt.html; "
-            + "mv -f /tmp/zlt-api.cgi /tzwww/cgi-bin/zlt; "
-            + "[ -x /tzwww/cgi-bin/zlt ] && [ -f /tzwww/zlt.html ] && echo WEB_OK",
-            timeout: 30)
-        return done.output.contains("WEB_OK")
+        // Version 6 introduces a router command as well as a CGI action. Ship
+        // both together; a new Off button paired with the old engine is broken.
+        let files = [("vpn", "/usr/bin/vpn", "755"),
+                     ("vpn-keepalive", "/usr/bin/vpn-keepalive", "755"),
+                     ("web/index.html", "/tzwww/zlt.html", "644"),
+                     ("web/zlt.cgi", "/tzwww/cgi-bin/zlt", "755")]
+        guard files.allSatisfy({ FileManager.default.fileExists(
+            atPath: root.appendingPathComponent($0.0).path) }) else { return false }
+        let stage = "/tmp/zlt-repair-" + UUID().uuidString.lowercased()
+        let prepared = await RouterSSH.run("umask 077; mkdir '\(stage)'", timeout: 15)
+        guard prepared.ok else { return false }
+        for (index, file) in files.enumerated() {
+            let result = await RouterSSH.scp(root.appendingPathComponent(file.0),
+                                             to: "\(stage)/\(index)")
+            if !result.ok {
+                _ = await RouterSSH.run("rm -rf '\(stage)'", timeout: 15)
+                return false
+            }
+        }
+        let installs = files.enumerated().map { index, file in
+            "put \(index) '\(file.1)' \(file.2)"
+        }.joined(separator: "\n")
+        // Validate every shell payload first and keep each previous file for
+        // rollback if a later path fails. Never restart an active engine here.
+        let done = await RouterSSH.run("""
+            set -e
+            stage='\(stage)'
+            tag=$(basename "$stage")
+            changed=""
+            complete=0
+            restore() {
+                set +e
+                failed=0
+                if [ "$complete" = 0 ]; then
+                    for entry in $changed; do
+                        idx=$(echo "$entry" | cut -d: -f1)
+                        dst=$(echo "$entry" | cut -d: -f2)
+                        if [ -e "$stage/bak-$idx" ]; then
+                            cp -p "$stage/bak-$idx" "$dst.$tag.restore" &&
+                                mv -f "$dst.$tag.restore" "$dst" || failed=1
+                        else
+                            rm -f "$dst" || failed=1
+                        fi
+                        rm -f "$dst.$tag.new"
+                    done
+                fi
+                if [ "$failed" = 0 ]; then
+                    rm -rf "$stage"
+                else
+                    echo "Router rollback incomplete; backups kept in $stage" >&2
+                fi
+            }
+            trap restore EXIT
+            trap 'exit 1' HUP INT TERM
+            [ ! -f /data/zltx28/engine-uninstalled ] || exit 1
+            command -v flock >/dev/null 2>&1 || { echo "Router has no supported VPN control lock"; exit 1; }
+            for idx in 0 1 3; do sh -n "$stage/$idx"; done
+            [ "$(sh "$stage/0" power version)" = 7 ] || { echo "Router control files do not match"; exit 1; }
+            mkdir -p /tzwww/cgi-bin
+            put() {
+                idx=$1; dst=$2; mode=$3
+                if [ -e "$dst" ]; then
+                    [ -f "$dst" ] && cp -p "$dst" "$stage/bak-$idx" || return 1
+                fi
+                changed="$idx:$dst $changed"
+                cp "$stage/$idx" "$dst.$tag.new"
+                chmod "$mode" "$dst.$tag.new"
+                mv -f "$dst.$tag.new" "$dst"
+            }
+            \(installs)
+            complete=1
+            echo WEB_OK
+            """, timeout: 50)
+        return done.ok && done.output.contains("WEB_OK")
     }
 
     private static func parseSB(_ text: String, listing: String) -> SBTunnelStatus {
@@ -1269,6 +1344,8 @@ final class AppModel: ObservableObject {
                 }
             } else if line.hasPrefix("split") {
                 parsed.splitOn = line.contains("on")
+            } else if line.hasPrefix("wanted") {
+                parsed.wanted = Self.value(after: ":", in: line) == "on"
             } else if line.hasPrefix("kill") {
                 parsed.killOn = line.contains("on")
             } else if line.hasPrefix("exit IP") {
@@ -1348,18 +1425,45 @@ final class AppModel: ObservableObject {
     }
 
     func turnOn() async {
-        if engine == .amnezia { await runVPN("on", label: "Starting the tunnel…") }
-        else { await runSB("on", label: "Starting the link tunnel…") }
+        await requestPower("on", engine: engine == .amnezia ? "awg" : "sb",
+                           label: "Starting the VPN…")
     }
 
     func turnOff() async {
-        if engine == .amnezia { await runVPN("off", label: "Stopping the tunnel…") }
-        else { await runSB("off", label: "Stopping the link tunnel…") }
+        await requestPower("off", engine: nil, label: "Turning the VPN off…")
     }
 
     func restartTunnel() async {
-        if engine == .amnezia { await runVPN("restart", label: "Restarting the tunnel…") }
-        else { await runSB("restart", label: "Restarting the link tunnel…") }
+        await requestPower("restart", engine: "active", label: "Restarting the active VPN…")
+    }
+
+    private func requestPower(_ verb: String, engine: String?, label: String) async {
+        guard !setupRunning, busy == nil, !routerMissing() else { return }
+        guard webVersion >= Self.requiredWebVersion else {
+            notice = "Open Router Setup and choose Repair VPN Controls first."
+            return
+        }
+        busy = label
+        notice = nil
+        let ok: Bool
+        let detail: String
+        if sshPaired {
+            // Verb and engine are selected exclusively by the three UI actions above.
+            let suffix = engine.map { " " + $0 } ?? ""
+            let result = await RouterSSH.run("/usr/bin/vpn power \(verb)\(suffix)", timeout: 155)
+            ok = result.ok
+            detail = result.trimmed
+        } else {
+            let reply = await RouterHTTP.power(verb, engine: engine)
+            ok = reply.ok
+            detail = reply.say
+        }
+        await refresh()
+        busy = nil
+        if !ok || (verb == "off" ? vpnCanTurnOff : !vpnOn) {
+            notice = "VPN change not confirmed. " +
+                (detail.isEmpty ? "Check the router connection and try again." : detail)
+        }
     }
 
     /// Every action that talks to the router asks this first. A missing router
@@ -1423,7 +1527,7 @@ final class AppModel: ObservableObject {
             await refresh()
             return
         }
-        let wasOn = vpnOn
+        let wasOn = status.isOn
         let suffix = wasOn ? " && /usr/bin/vpn awg restart" : ""
         let result = await RouterSSH.run(
             "/usr/bin/vpn awg use '\(name)'\(suffix)", timeout: 120)
@@ -2871,6 +2975,75 @@ final class AppModel: ObservableObject {
             notice = "The router is ready. Add a VPN config next."
         } catch {
             setupLog.append("Stopped: \(error.localizedDescription)")
+            notice = error.localizedDescription
+        }
+        setupRunning = false
+        await refresh()
+    }
+
+    /// Maintenance works only through an already paired, authorized local connection.
+    var canManageEngine: Bool {
+        sshPaired && reach == .reachable && !setupRunning && !repairingWebApp && busy == nil
+    }
+
+    func uninstallEngine() async {
+        guard canManageEngine, provisioned else { return }
+        setupRunning = true
+        setupLog = []
+        notice = nil
+        let script = AppResources.routerDirectory.appendingPathComponent("uninstall.sh")
+        let remote = "/tmp/zlt-remove-" + UUID().uuidString.lowercased()
+        let sent = await RouterSSH.scp(script, to: remote)
+        if sent.ok {
+            let run = await RouterSSH.run("sh '\(remote)'; rc=$?; rm -f '\(remote)'; exit $rc",
+                                          timeout: 125)
+            setupLog.append(run.trimmed)
+            if run.ok && run.output.contains("ZLT_UNINSTALLED") {
+                notice = "VPN engine removed. Your profiles are still on the router."
+            } else {
+                notice = "Uninstall could not be verified. " + run.trimmed
+            }
+        } else {
+            notice = "Could not send the uninstall utility to the router. Nothing was removed."
+        }
+        setupRunning = false
+        await refresh()
+    }
+
+    func reinstallPairedEngine() async {
+        guard canManageEngine, provisioned || engineRemoved else { return }
+        setupRunning = true
+        setupLog = []
+        notice = nil
+        do {
+            guard let ip = LocalAddress.onRouterLAN() else {
+                throw ZLTError("Connect this Mac to the X28 Wi-Fi or a LAN port first.")
+            }
+            if !engineRemoved {
+                let check = await RouterSSH.run("/usr/bin/vpn power version", timeout: 10)
+                guard check.ok && ["6", "7"].contains(check.trimmed) else {
+                    throw ZLTError("Repair VPN Controls first so the engine can be stopped safely.")
+                }
+                let stop = await RouterSSH.run("/usr/bin/vpn power off", timeout: 115)
+                guard stop.ok else { throw ZLTError("Reinstall stopped before changing files: " + stop.trimmed) }
+            }
+            try server.start()
+            defer { server.stop() }
+            let base = "http://\(ip):\(server.port)"
+            let remote = "/tmp/zlt-reinstall-" + UUID().uuidString.lowercased()
+            let sent = await RouterSSH.scp(AppResources.routerDirectory.appendingPathComponent("install.sh"),
+                                          to: remote)
+            guard sent.ok else { throw ZLTError("Could not send the installer. No engine files were changed.") }
+            let res = await RouterSSH.run(
+                "sh '\(remote)' '\(base)'; rc=$?; rm -f '\(remote)'; exit $rc",
+                timeout: 750)
+            setupLog.append(res.trimmed)
+            guard res.ok && res.output.contains("ZLT_INSTALL_OK") else {
+                throw ZLTError("Reinstall was not verified. Your VPN profiles were kept. See the setup log.")
+            }
+            notice = "VPN engine reinstalled. It stays off until you turn it on."
+        } catch {
+            setupLog.append(error.localizedDescription)
             notice = error.localizedDescription
         }
         setupRunning = false

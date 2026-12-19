@@ -29,6 +29,7 @@ cp "$ROOT/awg/amneziawg.init"              "$APP/Contents/Resources/router/amnez
 cp "$ROOT/awg/singbox.init"                "$APP/Contents/Resources/router/singbox.init"
 cp "$ROOT/build/sing-box.gz"               "$APP/Contents/Resources/router/sing-box.gz"
 cp "$HERE/Resources/router/install.sh"     "$APP/Contents/Resources/router/install.sh"
+cp "$HERE/Resources/router/uninstall.sh"   "$APP/Contents/Resources/router/uninstall.sh"
 rm -rf "$APP/Contents/Resources/router/web"
 cp -R "$HERE/Resources/router/web"         "$APP/Contents/Resources/router/web"
 rm -rf "$APP/Contents/Resources/router/split"
@@ -55,8 +56,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleDisplayName</key>           <string>ZLT X28</string>
     <key>CFBundleIconFile</key>              <string>AppIcon.icns</string>
     <key>CFBundlePackageType</key>           <string>APPL</string>
-    <key>CFBundleShortVersionString</key>    <string>1.9.0</string>
-    <key>CFBundleVersion</key>               <string>17</string>
+    <key>CFBundleShortVersionString</key>    <string>1.10.0</string>
+    <key>CFBundleVersion</key>               <string>18</string>
     <key>ZLTBuildCommit</key>                <string>${COMMIT}</string>
     <key>ZLTBuildDate</key>                  <string>${BUILD_DATE}</string>
     <key>LSMinimumSystemVersion</key>        <string>13.0</string>

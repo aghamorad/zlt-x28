@@ -186,13 +186,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let on = NSMenuItem(title: "Turn VPN On", action: #selector(turnOn),
                             keyEquivalent: "")
         on.target = self
-        on.isEnabled = !working && model.provisioned && !model.vpnOn
+        on.isEnabled = !working && model.provisioned && !model.vpnCanTurnOff
         menu.addItem(on)
 
         let off = NSMenuItem(title: "Turn VPN Off", action: #selector(turnOff),
                              keyEquivalent: "")
         off.target = self
-        off.isEnabled = !working && model.vpnOn
+        off.isEnabled = !working && model.vpnCanTurnOff
         menu.addItem(off)
 
         let restart = NSMenuItem(title: "Restart Tunnel", action: #selector(restart),

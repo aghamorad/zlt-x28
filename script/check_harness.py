@@ -33,7 +33,7 @@ check(top_note is not None, "RELEASE_NOTES.md has a version heading")
 if version and top_note:
     check(version.group(1) == top_note.group(1),
           f"release notes version {top_note.group(1)} != build.sh {version.group(1)}")
-check("1.9.0" in read("README.md"), "README download version matches 1.9.0")
+check("1.10.0" in read("README.md"), "README download version matches 1.10.0")
 
 cgi = read("ZLTApp/Resources/router/web/zlt.cgi")
 model = read("ZLTApp/Sources/Model.swift")
@@ -45,15 +45,23 @@ flag_code = read("ZLTApp/Sources/CountryFlag.swift")
 
 web_version = re.search(r"^WEB_VERSION=(\d+)", cgi, re.M)
 req_version = re.search(r"requiredWebVersion = (\d+)", model)
-check(web_version is not None and web_version.group(1) == "5",
-      "router page web version is 5")
-check(req_version is not None and req_version.group(1) == "5",
-      "Mac app expects web version 5")
+check(web_version is not None and web_version.group(1) == "7",
+      "router page web version is 7")
+check(req_version is not None and req_version.group(1) == "7",
+      "Mac app expects web version 7")
 if web_version and req_version:
     check(web_version.group(1) == req_version.group(1),
           "router and app agree on the web version")
 
 for needle, where, name in [
+    ("HTTP_X_ZLT_INTENT", cgi, "browser power changes require control intent"),
+    ("vpn_off", cgi, "browser API exposes global Off"),
+    ("Repair VPN Controls", views, "Mac setup has the control repair path"),
+    ("Uninstall Engine", views, "Mac setup offers confirmed uninstall"),
+    ("reinstallPairedEngine", model, "maintenance uses the paired router connection"),
+    ("Resources/router/uninstall.sh", build, "signed app bundles the uninstall worker"),
+    ("powerState", page, "browser chooses Off without trusting the selected tab"),
+    ("/usr/bin/vpn power ", model, "Mac uses the global engine command"),
     ("sub_add", cgi, "router saves subscriptions"),
     ("sub_fetch", cgi, "router fetches subscriptions"),
     ("sub_delete", cgi, "router deletes subscriptions"),

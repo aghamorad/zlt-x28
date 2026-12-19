@@ -836,7 +836,7 @@
 
       <div class="meta-strip hidden" id="metaStrip">
         <div class="meta-item">
-          <span class="meta-k">Config</span>
+          <span class="meta-k">VPN profile</span>
           <span class="meta-v" id="metaConfig">—</span>
         </div>
         <div class="meta-item">
@@ -845,7 +845,7 @@
         </div>
       </div>
 
-      <button class="power-btn turn-on" id="switchBtn" onclick="flip()">Turn VPN On</button>
+      <button class="power-btn turn-on" id="switchBtn" onclick="flip()" disabled>Turn VPN On</button>
     </div>
   </section>
 
@@ -1229,11 +1229,36 @@
       document.getElementById('hero').className = 'hero-title off';
       document.getElementById('heroNote').textContent = 'Make sure you are on the ZLT X28 Wi-Fi (' + e.message + ').';
       document.getElementById('metaStrip').classList.add('hidden');
+      document.getElementById('switchBtn').disabled = true;
     });
   }
 
+  function powerState(s, selected) {
+    var awgRunning = Number(s.awg && s.awg.on) === 1;
+    var sbRunning = Number(s.sb && s.sb.on) === 1;
+    var awg = awgRunning && (s.awg.routed == null || Number(s.awg.routed) === 1);
+    var sb = sbRunning && (s.sb.routed == null || Number(s.sb.routed) === 1);
+    var on = awg || sb;
+    var canStop = awgRunning || sbRunning || Number(s.wanted) === 1;
+    return { on: on, sb: sb, canStop: canStop,
+             action: canStop ? 'vpn_off' : 'vpn_on',
+             engine: canStop ? null : (selected === 'links' ? 'sb' : 'awg') };
+  }
+
+  function powerTargetNote() {
+    var note = document.getElementById('heroNote');
+    var power = powerState(state, tab);
+    if (note && !power.canStop && state.web >= 7) {
+      var label = tab === 'links' ? (state.sb && state.sb.link) : (state.awg && state.awg.config);
+      note.textContent = label && label !== '-' && label !== '—'
+        ? 'Carrier connection. Turn VPN On to use ' + label + '.'
+        : 'Carrier connection. Select a saved profile below to connect.';
+    }
+  }
+
   function render() {
-    var on = Number(state.awg && state.awg.on) === 1;
+    var power = powerState(state, tab);
+    var on = power.on;
     var dot = document.getElementById('statusDot');
     var hero = document.getElementById('hero');
     var note = document.getElementById('heroNote');
@@ -1245,9 +1270,11 @@
     if (on) {
       hero.textContent = 'VPN is on';
       hero.className = 'hero-title on';
-      note.textContent = 'Every device on this Wi-Fi is routed through the tunnel.';
-      document.getElementById('metaConfig').textContent = (state.awg && state.awg.config) || '—';
-      document.getElementById('metaExit').textContent = (state.awg && state.awg.exit) || '—';
+      note.textContent = power.sb ? 'Connected through Links.' : 'Connected through AmneziaWG.';
+      document.getElementById('metaConfig').textContent =
+        (power.sb ? state.sb.link : (state.awg && state.awg.config)) || '—';
+      document.getElementById('metaExit').textContent =
+        (power.sb ? '—' : (state.awg && state.awg.exit)) || '—';
       strip.classList.remove('hidden');
       if (!working) {
         b.textContent = 'Turn VPN Off';
@@ -1255,17 +1282,20 @@
         b.disabled = false;
       }
     } else {
-      hero.textContent = 'VPN is off';
+      hero.textContent = power.canStop ? 'VPN is not connected' : 'VPN is off';
       hero.className = 'hero-title off';
-      note.textContent = 'Traffic goes straight out through your SIM carrier.';
+      note.textContent = power.canStop
+        ? 'The router is still set to use the VPN. Turn it off to return to the carrier.'
+        : 'Traffic goes straight out through your SIM carrier.';
       strip.classList.add('hidden');
       if (!working) {
-        b.textContent = 'Turn VPN On';
-        b.className = 'power-btn turn-on';
+        b.textContent = power.canStop ? 'Turn VPN Off' : 'Turn VPN On';
+        b.className = power.canStop ? 'power-btn turn-off' : 'power-btn turn-on';
         b.disabled = false;
       }
     }
 
+    powerTargetNote();
     var splitEl = document.getElementById('splitToggle');
     var killEl = document.getElementById('killToggle');
     splitEl.checked = Number(state.split) === 1;
@@ -1992,13 +2022,11 @@
   }
 
   function flip() {
-    if (Number(state.awg && state.awg.on) === 1) {
-      setBusy(true, 'Turning off…');
-      get('awg_off').then(after).catch(recover);
-    } else {
-      setBusy(true, 'Turning on…');
-      get('awg_on').then(after).catch(recover);
-    }
+    if (working) return;
+    var power = powerState(state, tab);
+    setBusy(true, power.canStop ? 'Turning off…' : 'Turning on…');
+    post(power.action, power.engine ? {engine: power.engine} : null, '', true)
+      .then(after).catch(recover);
   }
 
   function act(name, params, label) {
@@ -2021,6 +2049,7 @@
 
   function setTab(which) {
     tab = which;
+    powerTargetNote();
     closeContextMenu();
     document.getElementById('tabConfigs').classList.toggle('active', which === 'configs');
     document.getElementById('tabLinks').classList.toggle('active', which === 'links');
@@ -2050,15 +2079,17 @@
 
   var addMode = 'config';
 
-  function post(act, params, body) {
+  function post(act, params, body, powerRequest) {
     var q = '?act=' + encodeURIComponent(act);
     if (params) {
       for (var k in params) q += '&' + encodeURIComponent(k) + '=' + encodeURIComponent(params[k]);
     }
+    var headers = { 'Content-Type': 'text/plain;charset=UTF-8' };
+    if (powerRequest) headers['X-ZLT-Intent'] = 'power';
     return fetch(API + q, {
       method: 'POST',
       cache: 'no-store',
-      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      headers: headers,
       body: body
     }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -2603,7 +2634,7 @@
   window.openAdd = openAdd;
   window.closeAdd = closeAdd;
   window.submitAdd = submitAdd;
-  window.ZLTParse = { buildLink: buildLink, parseSubscription: parseSubscription };
+  window.ZLTParse = { buildLink: buildLink, parseSubscription: parseSubscription, powerState: powerState };
   window.ZLTFlags = { info: countryInfo, display: linkDisplay };
 
   if (!window.__ZLT_TEST__) {

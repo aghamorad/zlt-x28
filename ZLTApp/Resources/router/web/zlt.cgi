@@ -25,7 +25,7 @@ SB_DIR=/data/zltx28/singbox
 SB_LINKS=$SB_DIR/links
 SB_SUBS=$SB_DIR/subs
 SB_BIN=/data/zltx28/bin/sing-box
-WEB_VERSION=5
+WEB_VERSION=7
 TMP=/tmp/zlt-web.$$
 
 trap 'rm -f "$TMP"* 2>/dev/null' EXIT
@@ -159,8 +159,13 @@ subs_json() {
 }
 
 status_json() {
+    AWG_CACHE=$(vpn_out awg status)
+    SB_CACHE=$(vpn_out sb status quick)
     on=0; awg_is_on && on=1
     sb=0; sb_is_on && sb=1
+    awg_routed=0; printf '%s\n' "$AWG_CACHE" | grep -Eq '^route *: default( .* )?dev awg0( |$)' && awg_routed=1
+    sb_routed=0; printf '%s\n' "$SB_CACHE" | grep -Eq '^route *: default( .* )?dev sb0( |$)' && sb_routed=1
+    wanted=0; [ "$(field wanted)" = "on" ] && wanted=1
     sp=0; [ "$(field split)" = "on" ] && sp=1
     kl=0; [ "$(field kill)" = "on" ] && kl=1
     active=$(awg_active)
@@ -169,9 +174,9 @@ status_json() {
     [ -n "$exitip" ] || exitip="-"
 
     header
-    printf '{"awg":{"on":%s,"config":"%s","exit":"%s"},' "$on" "$(esc "$active")" "$(esc "$exitip")"
-    printf '"sb":{"on":%s,"link":"%s"},' "$sb" "$(esc "$sblink")"
-    printf '"split":%s,"kill":%s,"web":%s,"engine":%s,' "$sp" "$kl" "$WEB_VERSION" \
+    printf '{"awg":{"on":%s,"routed":%s,"config":"%s","exit":"%s"},' "$on" "$awg_routed" "$(esc "$active")" "$(esc "$exitip")"
+    printf '"sb":{"on":%s,"routed":%s,"link":"%s"},' "$sb" "$sb_routed" "$(esc "$sblink")"
+    printf '"split":%s,"kill":%s,"wanted":%s,"web":%s,"engine":%s,' "$sp" "$kl" "$wanted" "$WEB_VERSION" \
         "$(engine_present && echo 1 || echo 0)"
     printf '"configs":[%s],"links":[%s],"subs":[%s]}\n' \
         "$(configs_json)" "$(links_json)" "$(subs_json)"
@@ -424,6 +429,26 @@ case "$ACT" in
         delete_sub
         ;;
 
+    vpn_on|vpn_off|vpn_restart)
+        [ "${REQUEST_METHOD:-}" = POST ] && [ "${HTTP_X_ZLT_INTENT:-}" = power ] ||
+            { fail "Open the router controls to change VPN power."; exit 0; }
+        case "${HTTP_ORIGIN:-}" in
+            ""|http://192.168.70.1) ;;
+            *) fail "VPN power requests must come from the router controls."; exit 0 ;;
+        esac
+        verb=${ACT#vpn_}
+        target=$(urldecode "$(param engine)")
+        case "$verb:$target" in
+            off:) target=active ;;
+            on:awg|on:sb|restart:active|restart:awg|restart:sb) ;;
+            *) fail "Choose a valid VPN profile type."; exit 0 ;;
+        esac
+        if out=$(timeout 145 /usr/bin/vpn power "$verb" "$target" 2>&1); then
+            reply true "$(printf '%s' "$out" | tail -n 1)"
+        else
+            fail "VPN change not confirmed. $(printf '%s' "$out" | tail -n 1)"
+        fi
+        ;;
     awg_on)
         out=$(timeout 90 /usr/bin/vpn awg on 2>&1)
         unset AWG_CACHE
@@ -493,9 +518,11 @@ case "$ACT" in
         else fail "$(printf '%s' "$out" | tail -n 2)"; fi
         ;;
     sb_off)
-        timeout 30 /usr/bin/vpn sb off >/dev/null 2>&1
-        unset SB_CACHE
-        reply true "The link tunnel is off."
+        if out=$(timeout 60 /usr/bin/vpn sb off 2>&1); then
+            reply true "$(printf '%s' "$out" | tail -n 1)"
+        else
+            fail "Could not stop the link tunnel. $(printf '%s' "$out" | tail -n 1)"
+        fi
         ;;
     sb_use)
         name=$(urldecode "$(param name)")

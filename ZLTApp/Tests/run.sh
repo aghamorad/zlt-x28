@@ -16,4 +16,11 @@ if command -v dash >/dev/null 2>&1; then
     dash -n ZLTApp/Resources/router/web/zlt.cgi
 fi
 sh -n awg/vpn
+sh -n awg/vpn-keepalive
+sh ZLTApp/Tests/power_test.sh
+python3 ZLTApp/Tests/power_deploy_test.py
+python3 ZLTApp/Tests/power_controller_test.py
+python3 ZLTApp/Tests/uninstall_test.py
+sh -n ZLTApp/Resources/router/install.sh
+sh -n ZLTApp/Resources/router/uninstall.sh
 echo "Parser and shell checks passed."
