@@ -22,6 +22,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check VPN power and maintenance regressions
+        run: |
+          ./ZLTApp/Tests/run.sh
+          python3 script/check_harness.py
+
       - name: Fetch the router engine payload
         run: ./fetch-payload.sh
 
