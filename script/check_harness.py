@@ -33,7 +33,7 @@ check(top_note is not None, "RELEASE_NOTES.md has a version heading")
 if version and top_note:
     check(version.group(1) == top_note.group(1),
           f"release notes version {top_note.group(1)} != build.sh {version.group(1)}")
-check("1.10.0" in read("README.md"), "README download version matches 1.10.0")
+check("1.11.0" in read("README.md"), "README download version matches 1.11.0")
 
 cgi = read("ZLTApp/Resources/router/web/zlt.cgi")
 model = read("ZLTApp/Sources/Model.swift")
@@ -45,10 +45,10 @@ flag_code = read("ZLTApp/Sources/CountryFlag.swift")
 
 web_version = re.search(r"^WEB_VERSION=(\d+)", cgi, re.M)
 req_version = re.search(r"requiredWebVersion = (\d+)", model)
-check(web_version is not None and web_version.group(1) == "7",
-      "router page web version is 7")
-check(req_version is not None and req_version.group(1) == "7",
-      "Mac app expects web version 7")
+check(web_version is not None and web_version.group(1) == "8",
+      "router page web version is 8")
+check(req_version is not None and req_version.group(1) == "8",
+      "Mac app expects web version 8")
 if web_version and req_version:
     check(web_version.group(1) == req_version.group(1),
           "router and app agree on the web version")
@@ -56,6 +56,10 @@ if web_version and req_version:
 for needle, where, name in [
     ("HTTP_X_ZLT_INTENT", cgi, "browser power changes require control intent"),
     ("vpn_off", cgi, "browser API exposes global Off"),
+    ("sms_json", cgi, "router exposes read-only SMS inbox API"),
+    ("tabSms", page, "phone page has an SMS inbox tab"),
+    ("loadSms", page, "phone page loads SMS messages"),
+    ("SMSView", views, "Mac app has an SMS inbox view"),
     ("Repair VPN Controls", views, "Mac setup has the control repair path"),
     ("Uninstall Engine", views, "Mac setup offers confirmed uninstall"),
     ("reinstallPairedEngine", model, "maintenance uses the paired router connection"),

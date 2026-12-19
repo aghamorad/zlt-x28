@@ -69,6 +69,33 @@ enum RouterHTTP {
         let tunnel: Int?
     }
 
+    struct SMSItem: Decodable, Identifiable, Equatable {
+        let id: String
+        let sender: String
+        let date: String
+        let text: String
+    }
+
+    struct SMSPayload: Decodable {
+        let ok: Bool
+        let sms: [SMSItem]?
+    }
+
+    static func fetchSMS(timeout: TimeInterval = 10) async -> [SMSItem]? {
+        guard let url = endpointURL(act: "sms") else { return nil }
+        let session = makeSession(timeout: timeout)
+        defer { session.invalidateAndCancel() }
+        do {
+            let (data, response) = try await session.data(from: url)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                return nil
+            }
+            return try JSONDecoder().decode(SMSPayload.self, from: data).sms ?? []
+        } catch {
+            return nil
+        }
+    }
+
     private static func makeSession(timeout: TimeInterval) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = timeout

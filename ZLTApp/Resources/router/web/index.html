@@ -563,6 +563,37 @@
     .seg button { min-height: 42px; }
   }
 
+  .sms-body {
+    color: var(--ink);
+    font-size: 13.5px;
+    line-height: 1.65;
+    margin-top: 6px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .sms-meta {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .sms-sender {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .sms-date {
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .sms-item {
+    display: block;
+    padding: 14px 18px;
+    border-top: 1px solid var(--hairline);
+  }
+  .sms-item:first-child { border-top: 0; }
   .hidden { display: none !important; }
 
   /* Modal dialog (replaces ugly browser prompt/confirm) */
@@ -881,6 +912,9 @@
         <button id="tabLinks" role="tab" onclick="setTab('links')">
           <span>Links</span><span class="tab-count" id="linkCount">0</span>
         </button>
+        <button id="tabSms" role="tab" onclick="setTab('sms')">
+          <span>SMS</span><span class="tab-count" id="smsCount">0</span>
+        </button>
       </div>
       <div class="filter-wrap hidden" id="filterWrap">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
@@ -912,6 +946,15 @@
         <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         <span>Add a share link</span>
       </button>
+    </div>
+
+    <div id="sms" class="hidden">
+      <button class="add-row" onclick="loadSms(true)">
+        <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        <span>Refresh SMS inbox</span>
+      </button>
+      <p class="list-empty" id="smsEmpty">No text messages on the SIM yet.</p>
+      <div id="smsList"></div>
     </div>
   </section>
 
@@ -980,6 +1023,9 @@
   var API = '/cgi-bin/zlt';
   var state = { awg: {on: 0, config: '', exit: ''}, sb: {on: 0, link: ''}, split: 0, kill: 0, configs: [], links: [], subs: [] };
   var tab = 'configs';
+  var smsItems = [];
+  var smsLoaded = false;
+  var smsLoading = false;
   var renamingName = null;
   var pendingDelete = null;
   var working = false;
@@ -1051,7 +1097,9 @@
     var wrap = document.getElementById('filterWrap');
     var total = tab === 'configs'
       ? (state.configs || []).length
-      : ((state.links || []).length + (state.subs || []).length);
+      : tab === 'sms'
+        ? smsItems.length
+        : ((state.links || []).length + (state.subs || []).length);
     var show = total > 2;
     wrap.classList.toggle('hidden', !show);
     if (!show) document.getElementById('filterInput').value = '';
@@ -1314,7 +1362,73 @@
     renderConfigs();
     renderSubGroups();
     renderLocalGroup();
+    renderSms();
   }
+
+  function renderSms() {
+    var countEl = document.getElementById('smsCount');
+    if (countEl) countEl.textContent = String(smsItems.length);
+    var box = document.getElementById('smsList');
+    var empty = document.getElementById('smsEmpty');
+    if (!box || !empty) return;
+    var q = currentFilter();
+    var list = smsItems.filter(function (m) {
+      return matchesFilter([m.sender || '', m.date || '', m.text || '']);
+    });
+    if (smsLoading && smsItems.length === 0) {
+      empty.textContent = 'Reading text messages…';
+    } else if (q) {
+      empty.textContent = 'No messages match this filter.';
+    } else {
+      empty.textContent = 'No text messages on the SIM yet.';
+    }
+    empty.classList.toggle('hidden', list.length > 0);
+    box.innerHTML = '';
+    list.forEach(function (m) {
+      var row = document.createElement('div');
+      row.className = 'sms-item';
+      var meta = document.createElement('div');
+      meta.className = 'sms-meta';
+      var sender = document.createElement('span');
+      sender.className = 'sms-sender';
+      sender.textContent = m.sender || 'Unknown sender';
+      var date = document.createElement('span');
+      date.className = 'sms-date';
+      date.textContent = m.date || '';
+      meta.appendChild(sender);
+      meta.appendChild(date);
+      var body = document.createElement('div');
+      body.className = 'sms-body';
+      body.setAttribute('dir', 'auto');
+      body.textContent = m.text || '';
+      row.appendChild(meta);
+      row.appendChild(body);
+      box.appendChild(row);
+    });
+  }
+
+  function loadSms(force) {
+    if (smsLoading) return;
+    if (smsLoaded && !force) return;
+    smsLoading = true;
+    renderSms();
+    fetch('/cgi-bin/zlt?act=sms', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        smsLoading = false;
+        smsLoaded = true;
+        if (d && d.ok && Array.isArray(d.sms)) {
+          smsItems = d.sms;
+        }
+        updateFilterVisibility();
+        renderSms();
+      })
+      .catch(function () {
+        smsLoading = false;
+        renderSms();
+      });
+  }
+  window.loadSms = loadSms;
 
   // ---- Country flags for links -------------------------------------------------
   // Providers put the country in the remarks, the host name, or both. Prefer a
@@ -2053,8 +2167,13 @@
     closeContextMenu();
     document.getElementById('tabConfigs').classList.toggle('active', which === 'configs');
     document.getElementById('tabLinks').classList.toggle('active', which === 'links');
+    var tabSms = document.getElementById('tabSms');
+    if (tabSms) tabSms.classList.toggle('active', which === 'sms');
     document.getElementById('configs').classList.toggle('hidden', which !== 'configs');
     document.getElementById('links').classList.toggle('hidden', which !== 'links');
+    var smsPane = document.getElementById('sms');
+    if (smsPane) smsPane.classList.toggle('hidden', which !== 'sms');
+    if (which === 'sms') loadSms(false);
     updateFilterVisibility();
     renderLists();
   }

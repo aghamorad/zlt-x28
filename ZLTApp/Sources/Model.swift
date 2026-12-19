@@ -1098,8 +1098,24 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Web API version 7 shares one power controller between both clients.
-    static let requiredWebVersion = 7
+    /// Web API version 8 adds the read-only SIM SMS inbox (`act=sms`).
+    static let requiredWebVersion = 8
+
+    @Published var smsMessages: [RouterHTTP.SMSItem] = []
+    @Published var smsLoading = false
+    @Published var smsError: String?
+
+    func loadSMS() async {
+        guard !smsLoading else { return }
+        smsLoading = true
+        smsError = nil
+        defer { smsLoading = false }
+        if let items = await RouterHTTP.fetchSMS() {
+            smsMessages = items
+        } else {
+            smsError = "Could not read SMS messages from the router."
+        }
+    }
 
     static func installWebAppFiles() async -> Bool {
         let root = AppResources.routerDirectory

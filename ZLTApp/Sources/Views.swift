@@ -3,7 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 
 enum SidebarSection: String, CaseIterable, Identifiable {
-    case home, vpn, radio, setup, carrier, health, about
+    case home, vpn, radio, setup, carrier, sms, health, about
     var id: String { rawValue }
 
     var title: String {
@@ -13,6 +13,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .radio: return "Radio & bands"
         case .setup: return "Router setup"
         case .carrier: return "SIM & carrier"
+        case .sms: return "SMS inbox"
         case .health: return "Health"
         case .about: return "What it does"
         }
@@ -25,6 +26,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .radio: return "dot.radiowaves.left.and.right"
         case .setup: return "gearshape"
         case .carrier: return "antenna.radiowaves.left.and.right"
+        case .sms: return "message"
         case .health: return "stethoscope"
         case .about: return "info.circle"
         }
@@ -175,6 +177,7 @@ struct RootView: View {
         case .radio: RadioView()
         case .setup: SetupView(section: $selection)
         case .carrier: CarrierView()
+        case .sms: SMSView()
         case .health: HealthView()
         case .about: ScopeView()
         }
@@ -1732,6 +1735,101 @@ struct SetupView: View {
                 }
             }
             .padding(.top, 4)
+        }
+    }
+}
+
+// MARK: - SMS Inbox
+
+struct SMSView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var query = ""
+
+    private var filtered: [RouterHTTP.SMSItem] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return model.smsMessages }
+        return model.smsMessages.filter {
+            $0.sender.lowercased().contains(q)
+            || $0.date.lowercased().contains(q)
+            || $0.text.lowercased().contains(q)
+        }
+    }
+
+    var body: some View {
+        PageScroll {
+            PageHeader(title: "SMS inbox",
+                       subtitle: "Read-only messages saved by the router's SIM — helpful for "
+                            + "checking data balance, expiry, and carrier alerts.")
+
+            HStack(spacing: 10) {
+                TextField("Filter by sender or text", text: $query)
+                    .textFieldStyle(.roundedBorder)
+                Button {
+                    Task { await model.loadSMS() }
+                } label: {
+                    if model.smsLoading {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label("Refresh", systemImage: "arrow.clockwise")
+                    }
+                }
+                .disabled(model.smsLoading)
+            }
+
+            if let err = model.smsError {
+                InfoBox(title: "Could not read SMS", text: err, tint: Theme.amber)
+            } else if model.smsLoading && model.smsMessages.isEmpty {
+                Card {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text("Reading text messages from the router…")
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                }
+            } else if filtered.isEmpty {
+                Card {
+                    Text(query.isEmpty
+                         ? "No text messages on the SIM yet."
+                         : "No messages match \"\(query)\".")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                }
+            } else {
+                Card {
+                    VStack(spacing: 0) {
+                        ForEach(Array(filtered.enumerated()), id: \.element.id) { index, item in
+                            if index > 0 { Divider() }
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(item.sender.isEmpty ? "Unknown sender" : item.sender)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(Theme.ink)
+                                    Spacer()
+                                    Text(item.date)
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                }
+                                Text(item.text)
+                                    .font(.system(size: 13.5))
+                                    .foregroundStyle(Theme.ink.opacity(0.9))
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .padding(16)
+                        }
+                    }
+                }
+            }
+        }
+        .task {
+            if model.smsMessages.isEmpty {
+                await model.loadSMS()
+            }
         }
     }
 }

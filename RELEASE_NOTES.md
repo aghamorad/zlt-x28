@@ -1,3 +1,12 @@
+## ZLT X28 1.11.0
+
+**Read-only SIM SMS inbox in both the Mac app and the router webpage (`web: 8`).**
+
+- **Router SMS inbox API (`act=sms`):** Reads up to 50 newest messages saved in `/mnt/data/sms/sms_read/`, newest first, with proper UTF-8 Persian text and newline decoding. Strictly read-only — never modifies, marks read, or deletes messages on the SIM.
+- **Router webpage SMS tab (`/zlt.html`):** Adds an **SMS** tab with count badge, search filter, refresh button, and `dir="auto"` formatting so Persian and English carrier alerts read cleanly.
+- **Mac app SMS inbox view:** Adds an **SMS inbox** sidebar section right below **SIM & carrier** with live filter, refresh, selectable message text, and empty/error states.
+- **Verified live on ZLT X28 (`web: 8`):** Returned 50 real MCI messages in `0.196 s` with valid UTF-8 JSON and properly decoded newlines.
+
 ## ZLT X28 1.10.0
 
 **One reliable VPN Off switch across both engines, DNS safety, and live-verified API v7.**

@@ -25,7 +25,7 @@ SB_DIR=/data/zltx28/singbox
 SB_LINKS=$SB_DIR/links
 SB_SUBS=$SB_DIR/subs
 SB_BIN=/data/zltx28/bin/sing-box
-WEB_VERSION=7
+WEB_VERSION=8
 TMP=/tmp/zlt-web.$$
 
 trap 'rm -f "$TMP"* 2>/dev/null' EXIT
@@ -388,6 +388,44 @@ delete_sub() {
 
 ACT=$(param act)
 
+# Read up to 50 newest SMS messages saved by the router's own SMS daemon.
+# Read-only: never modifies, marks read, or deletes anything on the SIM.
+sms_json() {
+    dir=/mnt/data/sms/sms_read
+    [ -d "$dir" ] || return 0
+    first=1
+    for id in $(ls "$dir" 2>/dev/null | grep -E '^[0-9]+$' | sort -nr | head -n 50); do
+        f="$dir/$id"
+        [ -f "$f" ] || continue
+        parsed=$(awk '
+            function jesc(s) {
+                gsub(/\\/, "\\\\", s)
+                gsub(/"/, "\\\"", s)
+                gsub(/\r/, "", s)
+                gsub(/\t/, " ", s)
+                return s
+            }
+            NR == 1 {
+                id = $1
+                sender = $3
+                date = $4 " " $5
+                sub(/^[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ ?/, "")
+                body = jesc($0)
+                next
+            }
+            { body = body "\\n" jesc($0) }
+            END {
+                if (id != "")
+                    printf "{\"id\":\"%s\",\"sender\":\"%s\",\"date\":\"%s\",\"text\":\"%s\"}",
+                        jesc(id), jesc(sender), jesc(date), body
+            }
+        ' "$f")
+        [ -n "$parsed" ] || continue
+        if [ "$first" = 1 ]; then first=0; else printf ','; fi
+        printf '%s' "$parsed"
+    done
+}
+
 case "$ACT" in
     status|"")
         status_json
@@ -401,6 +439,11 @@ case "$ACT" in
         header
         printf '{"ok":true,"engine":%s,"web":%s}\n' \
             "$(engine_present && echo 1 || echo 0)" "$WEB_VERSION"
+        ;;
+
+    sms)
+        header
+        printf '{"ok":true,"sms":[%s]}\n' "$(sms_json)"
         ;;
 
     exit)
