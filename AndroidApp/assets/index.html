@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>ZLT X28</title>
   <style>
     :root {
@@ -20,55 +20,71 @@
       --radius: 14px;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    body {
+    html, body {
       margin: 0;
       padding: 0;
+      height: 100dvh;
+      overflow: hidden;
       font-family: -apple-system, BlinkMacSystemFont, "Roboto", "Segoe UI", sans-serif;
       background: var(--bg);
       color: var(--text);
-      min-height: 100dvh;
-      line-height: 1.5;
+      line-height: 1.45;
     }
-    .container { max-width: 680px; margin: 0 auto; padding: 20px 16px 48px; }
-    .brand-title { margin: 0; font-size: 23px; font-weight: 700; letter-spacing: -0.4px; }
-    .brand-sub { margin: 2px 0 16px; font-size: 13px; color: var(--muted); }
-    .seg {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 4px;
-      background: var(--surface);
-      padding: 4px;
-      border-radius: 11px;
-      border: 1px solid var(--border);
-      margin-bottom: 16px;
+    body {
+      display: flex;
+      flex-direction: column;
     }
-    .seg button {
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: max(12px, env(safe-area-inset-top)) 16px 10px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .brand-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
+    .brand-sub { margin: 1px 0 0; font-size: 12px; color: var(--muted); }
+    .icon-btn {
+      min-width: 44px;
       min-height: 44px;
-      border: none;
-      border-radius: 8px;
-      background: transparent;
-      color: var(--muted);
-      font-size: 14px;
-      font-weight: 600;
-    }
-    .seg button.active {
-      background: var(--surface-hi);
-      color: var(--text);
+      border-radius: 10px;
       border: 1px solid var(--border-hi);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 18px;
+      cursor: pointer;
     }
-    .scope-note { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
+    main {
+      flex: 1;
+      min-height: 0;
+      max-width: 680px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .pane {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: hidden;
+    }
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 18px;
-      margin-bottom: 14px;
+      padding: 16px;
     }
-    .hero-title { margin: 0; font-size: 21px; font-weight: 650; }
-    .hero-detail { margin: 6px 0 14px; font-size: 14px; color: var(--muted); }
+    .hero-title { margin: 0; font-size: 20px; font-weight: 650; }
+    .hero-detail { margin: 6px 0 12px; font-size: 14px; color: var(--muted); }
     .btn {
       min-height: 48px;
-      padding: 11px 16px;
+      padding: 10px 14px;
       border-radius: 10px;
       border: 1px solid var(--border-hi);
       background: var(--surface-hi);
@@ -76,8 +92,9 @@
       font-size: 15px;
       font-weight: 600;
       width: 100%;
-      margin-top: 8px;
+      cursor: pointer;
     }
+    .btn + .btn { margin-top: 8px; }
     .btn-green { background: var(--green); color: #fff; border: none; font-size: 16px; }
     .btn-danger { background: var(--vermilion); color: #fff; border: none; }
     .input-box {
@@ -88,95 +105,180 @@
       background: var(--bg);
       color: var(--text);
       padding: 0 12px;
-      font-size: 15px;
+      font-size: 16px;
       margin: 6px 0 10px;
     }
     .kv-row {
       display: flex;
       justify-content: space-between;
-      padding: 7px 0;
-      border-bottom: 1px solid rgba(255,255,255,0.05);
+      align-items: center;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
       font-size: 14px;
+      gap: 10px;
     }
     .kv-row:last-child { border-bottom: none; }
     .kv-k { color: var(--muted); }
-    .kv-v { font-weight: 500; }
-    .footer {
+    .kv-v { font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
+    .status-line {
+      margin: 10px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .bottom-nav {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      padding: 8px 12px max(10px, env(safe-area-inset-bottom));
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .bottom-nav button {
+      min-height: 48px;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .bottom-nav button.active {
+      background: var(--surface-hi);
+      color: var(--text);
+      border: 1px solid var(--border-hi);
+    }
+    .sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 40;
+    }
+    .sheet {
+      width: 100%;
+      max-width: 680px;
+      background: var(--surface);
+      border: 1px solid var(--border-hi);
+      border-radius: 20px 20px 0 0;
+      padding: 18px 16px max(18px, env(safe-area-inset-bottom));
+    }
+    .footer-meta {
+      margin-top: auto;
       display: flex;
       justify-content: space-between;
       color: var(--faint);
-      font-size: 12px;
-      margin-top: 24px;
+      font-size: 10px;
+      opacity: 0.7;
     }
     .hidden { display: none !important; }
   </style>
 </head>
 <body>
-  <div class="container">
-    <h1 class="brand-title">ZLT X28</h1>
-    <p class="brand-sub">Your 5G router, fixed in one tap from your Android phone.</p>
-
-    <div class="seg">
-      <button class="active" id="tabSimple" onclick="setTab('simple')">Simple (75)</button>
-      <button id="tabAdv" onclick="setTab('adv')">Advanced (35)</button>
+  <header class="topbar">
+    <div>
+      <h1 class="brand-title">ZLT X28</h1>
+      <p class="brand-sub">5G router repair &amp; bands</p>
     </div>
+    <button class="icon-btn" id="btnMenu" type="button" aria-label="Router password and menu" onclick="toggleMenu(true)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  </header>
 
-    <div class="card">
-      <label style="font-size:13px; color:var(--muted);">Router admin password (default is admin):</label>
-      <input type="text" class="input-box" id="pw" value="admin" />
-      <button class="btn" onclick="readStatus()">Read Router Status</button>
-    </div>
-
-    <div id="viewSimple">
-      <p class="scope-note">
-        Fixes the empty Auto-APN defect, turns on Auto-Dial, and clears stuck band locks on 192.168.70.1.
-      </p>
+  <main>
+    <!-- 1. FIX TAB -->
+    <section id="viewFix" class="pane">
       <div class="card">
         <h2 class="hero-title" id="statusHead">One-Tap Connection Repair</h2>
         <p class="hero-detail">
-          On ZLT X28 firmware 1.5.x, the default Auto APN resolves to blank for Iranian SIMs (MCC 432) and Auto-Dial can turn off. Tap below to restore MCI (mcinet), enable Auto-Dial, and unlock all 4G+/5G bands.
+          Restores MCI (mcinet), turns on Auto-Dial, and clears stuck band locks on 192.168.70.1.
         </p>
-        <button class="btn btn-green" onclick="fixNow()">
+        <button class="btn btn-green" type="button" onclick="fixNow()">
           Fix My ZLT X28 Now
         </button>
-        <p id="resultText" style="margin:10px 0 0; font-size:14px; color:var(--muted);"></p>
+        <button class="btn" type="button" onclick="readStatus()">
+          Read Router Status
+        </button>
+        <p id="resultText" class="status-line">Password defaults to admin (tap the menu button to change).</p>
       </div>
 
-      <div class="card">
-        <h3 style="margin:0 0 8px; font-size:16px;">Router &amp; SIM Readings</h3>
-        <div id="kvBox">
-          <div class="kv-row"><span class="kv-k">Router</span><span class="kv-v">Tap "Read Router Status" above</span></div>
+      <div class="footer-meta">
+        <span>Made by Morad</span>
+        <span>ZLT X28 v1.2.0</span>
+      </div>
+    </section>
+
+    <!-- 2. STATUS TAB -->
+    <section id="viewStatus" class="pane hidden">
+      <div class="card" style="flex:1; min-height:0; display:flex; flex-direction:column;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+          <h2 style="margin:0; font-size:17px;">Router &amp; SIM Readings</h2>
+          <button class="btn" type="button" style="width:auto; min-height:40px; padding:6px 12px; font-size:13px;" onclick="readStatus()">Refresh</button>
+        </div>
+        <div id="kvBox" style="flex:1; min-height:0;">
+          <div class="kv-row"><span class="kv-k">Router</span><span class="kv-v">Tap Refresh above</span></div>
         </div>
       </div>
-    </div>
 
-    <div id="viewAdv" class="hidden">
-      <p class="scope-note">Pin specific LTE/5G bands or restart the router.</p>
+      <div class="footer-meta">
+        <span>Made by Morad</span>
+        <span>ZLT X28 v1.2.0</span>
+      </div>
+    </section>
+
+    <!-- 3. ADVANCED TAB -->
+    <section id="viewAdv" class="pane hidden">
       <div class="card">
-        <h3 style="margin:0 0 8px; font-size:16px;">Radio &amp; Band Selection</h3>
-        <button class="btn" onclick="setBand('auto')">All Bands (Auto 4G+ / 5G)</button>
-        <button class="btn" onclick="setBand('b3')">Pin LTE Band 3 (1800 MHz)</button>
-        <button class="btn" onclick="setBand('b3b7')">Pin LTE Band 3 + Band 7 (4G+ CA)</button>
+        <h2 style="margin:0 0 10px; font-size:17px;">Radio &amp; Band Selection</h2>
+        <button class="btn" type="button" onclick="setBand('auto')">All Bands (Auto 4G+ / 5G)</button>
+        <button class="btn" type="button" onclick="setBand('b3')">Pin LTE Band 3 (1800 MHz)</button>
+        <button class="btn" type="button" onclick="setBand('b3b7')">Pin LTE Band 3 + Band 7 (4G+ CA)</button>
       </div>
 
       <div class="card">
-        <h3 style="margin:0 0 8px; font-size:16px;">Power</h3>
-        <button class="btn btn-danger" onclick="rebootNow()">Restart ZLT X28 Router</button>
+        <h2 style="margin:0 0 10px; font-size:17px;">Power</h2>
+        <button class="btn btn-danger" type="button" onclick="rebootNow()">Restart ZLT X28 Router</button>
       </div>
-    </div>
 
-    <div class="footer">
-      <span>Made by Morad</span>
-      <span>ZLT X28 v1.2.0 for Android</span>
+      <div class="footer-meta">
+        <span>Made by Morad</span>
+        <span>ZLT X28 v1.2.0</span>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav" aria-label="Primary navigation">
+    <button class="active" id="tabFix" type="button" onclick="setTab('fix')">Fix (75)</button>
+    <button id="tabStatus" type="button" onclick="setTab('status')">Status</button>
+    <button id="tabAdv" type="button" onclick="setTab('adv')">Bands (35)</button>
+  </nav>
+
+  <!-- HAMBURGER MENU SHEET -->
+  <div id="menuSheet" class="sheet-backdrop hidden" onclick="if(event.target===this)toggleMenu(false)">
+    <div class="sheet" role="dialog" aria-label="Router settings">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 style="margin:0; font-size:18px;">Router Access</h2>
+        <button class="icon-btn" type="button" aria-label="Close menu" onclick="toggleMenu(false)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <label for="pw" style="font-size:13px; color:var(--muted);">Router admin password (default is admin):</label>
+      <input type="text" class="input-box" id="pw" value="admin" />
+      <button class="btn btn-green" type="button" onclick="toggleMenu(false); readStatus();">Save &amp; Read Status</button>
     </div>
   </div>
 
   <script>
     function setTab(t) {
-      document.getElementById('tabSimple').classList.toggle('active', t === 'simple');
+      document.getElementById('tabFix').classList.toggle('active', t === 'fix');
+      document.getElementById('tabStatus').classList.toggle('active', t === 'status');
       document.getElementById('tabAdv').classList.toggle('active', t === 'adv');
-      document.getElementById('viewSimple').classList.toggle('hidden', t !== 'simple');
+      document.getElementById('viewFix').classList.toggle('hidden', t !== 'fix');
+      document.getElementById('viewStatus').classList.toggle('hidden', t !== 'status');
       document.getElementById('viewAdv').classList.toggle('hidden', t !== 'adv');
+    }
+
+    function toggleMenu(show) {
+      document.getElementById('menuSheet').classList.toggle('hidden', !show);
     }
 
     function readStatus() {
@@ -194,6 +296,7 @@
         document.getElementById('kvBox').innerHTML = rows.map(([k, v]) =>
           `<div class="kv-row"><span class="kv-k">${k}</span><span class="kv-v">${v}</span></div>`
         ).join('');
+        document.getElementById('resultText').textContent = `${res.operator || 'Connected'} · ${res.network_type || ''}`;
       } else {
         document.getElementById('resultText').textContent = res.error || 'Could not reach 192.168.70.1';
       }
