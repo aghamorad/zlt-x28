@@ -66,16 +66,14 @@ struct RootView: View {
                 Divider()
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text("Made by Morad")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        BenignMonsterSignature()
                         Spacer()
                         Button {
                             Task { await model.checkForUpdate() }
                         } label: {
                             Text("v\(model.appVersion)")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
+                                .font(.system(size: 7.5, weight: .regular))
+                                .foregroundStyle(.secondary.opacity(0.27))
                         }
                         .buttonStyle(.plain)
                         .help("Check GitHub for a newer version")
@@ -2775,9 +2773,13 @@ struct ScopeView: View {
                 Divider()
                 ScopeRow(label: "Anywhere else", value: "Nothing")
                 Divider()
-                Text("ZLT X28 \(model.appVersion) · Made by Morad")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Text("ZLT X28 \(model.appVersion)")
+                        .font(.system(size: 9.5, weight: .regular))
+                        .foregroundStyle(.secondary.opacity(0.55))
+                    Text("·").font(.system(size: 9.5)).foregroundStyle(.tertiary)
+                    BenignMonsterSignature(height: 9, fontSize: 9, opacity: 0.45)
+                }
             }
         }
     }
@@ -3340,5 +3342,40 @@ private struct RenameConfigSheet: View {
             Task { await model.renameConfig(old, to: cleaned) }
         }
         dismiss()
+    }
+}
+
+/// Barely-there Benign Monster maker's signature (auto-tinted template octopus + tiny muted label).
+struct BenignMonsterSignature: View {
+    var height: CGFloat = 9
+    var fontSize: CGFloat = 7.5
+    var opacity: Double = 0.30
+
+    private static let mark: NSImage? = {
+        guard let url = Bundle.main.url(forResource: "benign-monster-octopus", withExtension: "png"),
+              let raw = NSImage(contentsOf: url) else { return nil }
+        let copy = (raw.copy() as? NSImage) ?? raw
+        copy.isTemplate = true
+        return copy
+    }()
+
+    var body: some View {
+        HStack(spacing: 3.5) {
+            if let img = Self.mark {
+                Image(nsImage: img)
+                    .renderingMode(.template)
+                    .interpolation(.high)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(height: height)
+                    .accessibilityHidden(true)
+            }
+            Text("Made by Morad")
+                .font(.system(size: fontSize, weight: .regular))
+        }
+        .foregroundStyle(.secondary.opacity(opacity))
+        .help("Benign Monster")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Made by Morad, Benign Monster")
     }
 }

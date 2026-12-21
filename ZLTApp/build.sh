@@ -37,6 +37,7 @@ cp -R "$HERE/Resources/router/split"       "$APP/Contents/Resources/router/split
 
 echo "Copying the icon…"
 cp "$HERE/Resources/AppIcon.icns"          "$APP/Contents/Resources/AppIcon.icns"
+cp "$HERE/Resources/benign-monster-octopus.png" "$APP/Contents/Resources/benign-monster-octopus.png"
 
 # Provenance: the commit this bundle was compiled from. The app's update
 # check compares it against main, so a fix that never got a release is still
