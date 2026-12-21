@@ -100,6 +100,26 @@ for rel in ["ZLTApp/Tests/run.sh", "ZLTApp/Tests/main.swift",
             "ZLTApp/Tests/web_parser_test.js", "ZLTApp/Sources/CountryFlag.swift"]:
     check((ROOT / rel).is_file(), f"regression test exists: {rel}")
 
+# Mobile UX & Google Play security invariants (future-build guard)
+android_manifest = read("AndroidApp/AndroidManifest.xml")
+android_main = read("AndroidApp/src/com/morad/zltx28/MainActivity.java")
+android_ui = read("AndroidApp/assets/index.html")
+check((ROOT / "AndroidApp/res/xml/network_security_config.xml").is_file(),
+      "Android app ships scoped network_security_config.xml")
+check('usesCleartextTraffic="true"' not in android_manifest,
+      "AndroidManifest.xml does not allow global cleartext HTTP")
+check("MIXED_CONTENT_ALWAYS_ALLOW" not in android_main,
+      "MainActivity.java disallows WebView mixed content")
+check("user-scalable=no" not in android_ui and "maximum-scale=1" not in android_ui,
+      "Android UI does not disable pinch zoom")
+for needle, label in [
+    ("viewport-fit=cover", "viewport-fit=cover"),
+    ("100dvh", "100dvh zero-scroll lock"),
+    ("overscroll-behavior", "overscroll-behavior"),
+    ("prefers-reduced-motion", "prefers-reduced-motion"),
+]:
+    check(needle in android_ui, f"Android UI includes {label}")
+
 for shell_file in ["ZLTApp/Resources/router/web/zlt.cgi", "awg/vpn"]:
     shells = ["sh"]
     if subprocess.run(["sh", "-c", "command -v dash"],
