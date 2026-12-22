@@ -120,6 +120,10 @@ for needle, label in [
 ]:
     check(needle in android_ui, f"Android UI includes {label}")
 
+model_src = (ROOT / "ZLTApp/Sources/Model.swift").read_text(encoding="utf-8")
+check("isAllowedUpdateURL" in model_src and "guard let checksumsURL, Self.isAllowedUpdateURL(checksumsURL)" in model_src,
+      "ZLTApp self-updater enforces fail-closed SHA256SUMS.txt & GitHub HTTPS check")
+
 for shell_file in ["ZLTApp/Resources/router/web/zlt.cgi", "awg/vpn"]:
     shells = ["sh"]
     if subprocess.run(["sh", "-c", "command -v dash"],
